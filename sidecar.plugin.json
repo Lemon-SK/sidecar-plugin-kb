@@ -1,0 +1,46 @@
+{
+  "id": "plugin.kb",
+  "name": "Knowledge Base",
+  "description": "Shared IT knowledge base articles with categories, tags, search, and AI context.",
+  "version": "1.0.0",
+  "sidecarCompat": "^1.1.0",
+  "defaultState": "disabled",
+  "permissions": ["read", "write", "manage_settings"],
+  "storage": { "schema": true, "kv": true },
+  "extensionPoints": {
+    "nav": ["kb-nav"],
+    "dashboardWidgets": ["kb-summary"],
+    "aiContextProviders": ["kb-context"]
+  },
+  "pages": [
+    {
+      "id": "kb-home",
+      "path": "",
+      "label": "Knowledge Base",
+      "description": "Shared IT documentation and troubleshooting guides."
+    }
+  ],
+  "apiRoutes": [
+    { "id": "list-articles", "method": "GET", "path": "articles", "requiresPermission": "read" },
+    { "id": "get-article", "method": "GET", "path": "articles/:id", "requiresPermission": "read" },
+    { "id": "create-article", "method": "POST", "path": "articles", "requiresPermission": "write" },
+    { "id": "update-article", "method": "PATCH", "path": "articles/:id", "requiresPermission": "write" },
+    { "id": "delete-article", "method": "DELETE", "path": "articles/:id", "requiresPermission": "write" },
+    { "id": "import-legacy", "method": "POST", "path": "import-legacy", "requiresPermission": "manage_settings" }
+  ],
+  "extensions": {
+    "nav": [
+      { "id": "kb-nav", "label": "Knowledge Base", "href": "/p/plugin.kb", "requiresPermission": "read" }
+    ],
+    "dashboardWidgets": [
+      {
+        "id": "kb-summary",
+        "label": "Knowledge Base",
+        "description": "Published articles and the most recent updates.",
+        "placement": "main",
+        "span": 1,
+        "requiresPermission": "read"
+      }
+    ]
+  }
+}
