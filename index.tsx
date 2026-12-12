@@ -15,7 +15,7 @@
  * host's permission gate (`requiresPermission` in the manifest). The server owns authorisation: a viewer only ever
  * receives published articles, whatever the browser asks for.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 /* -------------------------------------------------------------------------- */
@@ -296,7 +296,7 @@ const Markdown = ({ source }: { source: string }) => {
             if (quote.length === 0) return;
             const key = `q-${output.length}`;
             output.push(
-                <blockquote key={key} className="border-l-2 border-blue-400/60 pl-3 text-sm leading-6 text-zinc-600 italic dark:border-blue-500/50 dark:text-zinc-400">
+                <blockquote key={key} className="border-l-2 border-blue-400/60 pl-3 text-sm leading-6 text-zinc-400 italic dark:border-blue-500/50 dark:text-zinc-400">
                     {renderInline(quote.join(' '), key)}
                 </blockquote>,
             );
@@ -319,7 +319,7 @@ const Markdown = ({ source }: { source: string }) => {
             if (codeLines === null) return;
             const key = `c-${output.length}`;
             output.push(
-                <pre key={key} data-kb-code={codeLanguage || undefined} className="overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[12px] leading-5 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                <pre key={key} data-kb-code={codeLanguage || undefined} tabIndex={0} className="overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[12px] leading-5 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
                     <code className="font-mono">{codeLines.join('\n')}</code>
                 </pre>,
             );
@@ -405,7 +405,7 @@ const Markdown = ({ source }: { source: string }) => {
     }, [source]);
 
     if (source.trim().length === 0) {
-        return <p className="text-sm leading-6 text-zinc-500">This article has no content yet. Choose Edit to write it.</p>;
+        return <p className="text-sm leading-6 text-zinc-400">This article has no content yet.</p>;
     }
     return <div className="flex flex-col gap-3" data-kb-markdown>{blocks}</div>;
 };
@@ -417,7 +417,7 @@ const Markdown = ({ source }: { source: string }) => {
 const StatusBadge = ({ status }: { status: ArticleStatus }) => (
     <span
         data-kb-status={status}
-        className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+        className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${
             status === 'published'
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                 : 'border-amber-500/50 bg-amber-500/10 text-amber-300'
@@ -434,7 +434,7 @@ const TagChips = ({ tags }: { tags: string[] }) => {
             {tags.map(tag => (
                 <li
                     key={tag}
-                    className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400"
+                    className="inline-flex min-w-0 items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-400"
                 >
                     <TagIcon width={11} height={11} className="opacity-70" />
                     {tag}
@@ -468,6 +468,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
 
     const [openId, setOpenId] = useState<string | null>(null);
     const [article, setArticle] = useState<Article | null>(null);
+    const [detailFailed, setDetailFailed] = useState(false);
     const [detailLoading, setDetailLoading] = useState(false);
     const [mode, setMode] = useState<'read' | 'edit'>('read');
     const [draft, setDraft] = useState<ArticleDraft>(EMPTY_DRAFT);
@@ -492,7 +493,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
     }, [categories, items]);
 
     /** Without a `?search=`, the server returns the whole (viewer-scoped) list. */
+    const listRequest = useRef(0);
+    const detailRequest = useRef(0);
     const load = useCallback(async () => {
+        const request = ++listRequest.current;
         setLoading(true);
         setError(null);
         try {
@@ -502,6 +506,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             if (statusFilter !== 'all') params.set('status', statusFilter);
             const query = params.toString();
             const body = await call(`${base}/articles${query ? `?${query}` : ''}`);
+            if (request !== listRequest.current) return;
             const parsed = parseList(body);
             setItems(parsed.items);
             setCategories(parsed.categories);
@@ -509,9 +514,9 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             setViewerScoped(parsed.viewerScoped);
             setError(errorCopy(parsed.error));
         } catch {
-            setError(ERROR_COPY.unavailable);
+            if (request === listRequest.current) setError(ERROR_COPY.unavailable);
         } finally {
-            setLoading(false);
+            if (request === listRequest.current) setLoading(false);
         }
     }, [base, term, category, statusFilter]);
 
@@ -526,6 +531,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
     }, [search]);
 
     const openArticle = useCallback(async (id: string) => {
+        const request = ++detailRequest.current;
         setOpenId(id);
         setMode('read');
         setConfirmDelete(false);
@@ -533,24 +539,34 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
         setError(null);
         setNotice(null);
         setArticle(current => (current?.id === id ? current : items.find(item => item.id === id) ?? null));
+        setDetailFailed(false);
         setDetailLoading(true);
         try {
             const body = await call(`${base}/articles/${encodeURIComponent(id)}`);
+            if (request !== detailRequest.current) return;
             const record = isRecord(body) ? body : {};
             if (typeof record.error === 'string') {
+                setDetailFailed(true);
                 setError(errorCopy(record.error));
                 return;
             }
             const parsed = parseArticle(record.item);
-            if (parsed) setArticle(parsed);
+            if (!parsed) throw new Error();
+            setArticle(parsed);
         } catch {
-            setError(ERROR_COPY.unavailable);
+            if (request === detailRequest.current) {
+                setDetailFailed(true);
+                setError(ERROR_COPY.unavailable);
+            }
         } finally {
-            setDetailLoading(false);
+            if (request === detailRequest.current) setDetailLoading(false);
         }
     }, [base, items]);
 
     const startCreate = () => {
+        ++detailRequest.current;
+        setDetailFailed(false);
+        setDetailLoading(false);
         setOpenId(null);
         setArticle(null);
         setDraft(EMPTY_DRAFT);
@@ -626,15 +642,11 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                 return;
             }
             const saved = parseArticle(record.item);
+            if (!saved) throw new Error();
             setMode('read');
             setNotice(editingId ? 'Article updated.' : 'Article created.');
-            if (saved) {
-                setArticle(saved);
-                setOpenId(saved.id);
-            } else if (!editingId) {
-                setOpenId(null);
-                setArticle(null);
-            }
+            setArticle(saved);
+            setOpenId(saved.id);
             setReloadKey(key => key + 1);
         } catch {
             setError(ERROR_COPY.unavailable);
@@ -714,11 +726,11 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
     const showDetail = mode === 'edit' || openId !== null;
 
     return (
-        <div className="space-y-6" data-plugin-extension="kb-home" data-kb-subpath={typeof subpath === 'string' ? subpath : ''}>
+        <div className="app-page min-w-0 space-y-6" style={{ overflowWrap: 'anywhere' }} data-plugin-extension="kb-home" data-kb-subpath={typeof subpath === 'string' ? subpath : ''}>
             {/* Top bar: search and actions. The host already renders the page header. */}
             <div className="app-panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative w-full">
-                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500">
+                <div className="relative min-w-0 flex-1">
+                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-400">
                         <SearchIcon />
                     </span>
                     <label htmlFor="kb-search" className="sr-only">Search articles</label>
@@ -726,21 +738,32 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                         id="kb-search"
                         type="search"
                         value={search}
-                        onChange={event => setSearch(event.target.value)}
+                        onChange={event => {
+                            setSearch(event.target.value);
+                            if (openId && pending === null && !window.matchMedia('(min-width: 64rem)').matches) {
+                                ++detailRequest.current;
+                                setOpenId(null);
+                                setArticle(null);
+                                setConfirmDelete(false);
+                                setDetailLoading(false);
+                            }
+                        }}
                         placeholder="Search titles, content and categories"
                         maxLength={80}
+                        disabled={mode === 'edit'}
                         data-kb-search
-                        className="app-control h-10 w-full pl-9 pr-4 text-sm"
+                        className="app-control app-touch-target min-w-0 w-full pl-9 pr-4 text-sm"
                     />
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <div data-requires-write hidden={viewerScoped} className="flex min-w-0 flex-wrap items-center gap-2">
                     {isAdmin && (
                         <button
                             type="button"
                             onClick={() => { void importLegacy(); }}
-                            disabled={importing}
+                            disabled={importing || pending !== null || mode === 'edit'}
+                            data-requires-write
                             data-kb-import
-                            className="app-secondary-button text-xs"
+                            className="app-secondary-button app-touch-target"
                         >
                             <ImportIcon width={14} height={14} />
                             {importing ? 'Importing…' : 'Import legacy'}
@@ -749,10 +772,12 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                     <button
                         type="button"
                         onClick={startCreate}
+                        disabled={pending !== null || mode === 'edit'}
+                        data-requires-write
                         data-kb-new
-                        className="app-primary-button app-touch-target text-xs"
+                        className="app-primary-button app-touch-target"
                     >
-                        + New article
+                        <PlusIcon width={14} height={14} /> New article
                     </button>
                 </div>
             </div>
@@ -768,10 +793,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                 </p>
             )}
 
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
                 {/* Filters and the article list. */}
-                <div className={`app-panel flex-col gap-3 p-3 ${showDetail ? 'hidden lg:flex' : 'flex'}`} data-kb-list-panel>
-                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Article status">
+                <div className={`app-panel min-w-0 flex-col gap-3 p-3 ${showDetail ? 'hidden lg:flex' : 'flex'}`} data-kb-list-panel>
+                    <div className="flex flex-wrap items-center gap-1.5" data-requires-write hidden={viewerScoped} role="group" aria-label="Article status">
                         {STATUS_FILTERS.map(entry => (
                             <button
                                 key={entry.id}
@@ -779,24 +804,24 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                 onClick={() => setStatusFilter(entry.id)}
                                 aria-pressed={statusFilter === entry.id}
                                 data-kb-status-filter={entry.id}
-                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                                className={`app-touch-target rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
                                     statusFilter === entry.id
                                         ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
                                         : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
                                 }`}
                             >
-                                {entry.label}
+                                {entry.label}{entry.id === 'all' ? '' : ' (' + counts[entry.id] + ')'}
                             </button>
                         ))}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Article category">
+                    <div className="flex flex-wrap items-center gap-1.5 overflow-y-auto p-1" style={{ maxHeight: '12rem' }} role="group" aria-label="Article category">
                         <button
                             type="button"
                             onClick={() => setCategory('all')}
                             aria-pressed={category === 'all'}
                             data-kb-category="all"
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                            className={`app-touch-target rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
                                 category === 'all'
                                     ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
                                     : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
@@ -811,7 +836,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                 onClick={() => setCategory(name)}
                                 aria-pressed={category === name}
                                 data-kb-category={name}
-                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                                className={`app-touch-target rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
                                     category === name
                                         ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
                                         : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
@@ -822,7 +847,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                         ))}
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-zinc-500" data-kb-result-count={items.length}>
+                    <div className="flex items-center justify-between text-xs text-zinc-400" data-kb-result-count={items.length}>
                         <span>{loading ? 'Loading…' : `${items.length} ${items.length === 1 ? 'article' : 'articles'}`}</span>
                         {category !== 'all' && (
                             <button type="button" onClick={() => setCategory('all')} className="font-medium text-blue-400 hover:underline">
@@ -832,39 +857,42 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                     </div>
 
                     {loading ? (
-                        <p className="text-xs leading-5 text-zinc-500" data-kb-loading>Loading articles…</p>
+                        <p role="status" className="text-xs leading-5 text-zinc-400" data-kb-loading>Loading articles…</p>
+                    ) : error && !items.length ? (
+                        <button type="button" className="app-secondary-button app-touch-target" onClick={() => void load()}>Retry loading articles</button>
                     ) : items.length === 0 ? (
-                        <div className="app-empty-state px-4 text-xs" data-kb-empty>
+                        <div className="app-empty-state px-4" style={{ color: '#a1a1aa' }} role="status" data-kb-empty>
                             {term.length > 0 || category !== 'all' || statusFilter !== 'all'
                                 ? 'No articles match these filters.'
-                                : 'No articles yet. Create the first one, or import the legacy knowledge base.'}
+                                : 'No articles yet.'}
                         </div>
                     ) : (
-                        <ul className="flex max-h-[32rem] flex-col gap-1.5 overflow-y-auto pr-1" data-kb-list>
+                        <ul className="flex max-h-[32rem] flex-col gap-1.5 overflow-y-auto p-1" data-kb-list>
                             {items.map(item => (
                                 <li key={item.id}>
                                     <button
                                         type="button"
                                         onClick={() => { void openArticle(item.id); }}
+                                        disabled={pending !== null || mode === 'edit'}
                                         data-kb-article={item.id}
                                         aria-current={openId === item.id ? 'true' : undefined}
                                         className={`flex w-full flex-col gap-1 rounded-lg border p-2.5 text-left transition ${
                                             openId === item.id
                                                 ? 'border-blue-500/40 bg-blue-500/10'
-                                                : 'border-zinc-800 hover:bg-zinc-900/60'
+                                                : 'border-zinc-800 hover:bg-zinc-900/70'
                                         }`}
                                     >
-                                        <span className="flex items-start justify-between gap-2">
-                                            <span className="line-clamp-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.title}</span>
+                                        <span className="flex w-full items-start justify-between gap-2">
+                                            <span className="min-w-0 line-clamp-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.title}</span>
                                             <StatusBadge status={item.status} />
                                         </span>
-                                        <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
                                             <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-medium text-zinc-300">{item.category}</span>
                                             {item.updated_at && <span>updated {formatDate(item.updated_at)}</span>}
                                             {item.tags.length > 0 && <span>· {item.tags.length === 1 ? '1 tag' : `${item.tags.length} tags`}</span>}
                                         </span>
                                         {item.content.trim().length > 0 && (
-                                            <span className="line-clamp-2 text-[11px] leading-4 text-zinc-500">
+                                            <span className="line-clamp-2 text-xs leading-4 text-zinc-400">
                                                 {item.content.replace(/[#>*`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}
                                             </span>
                                         )}
@@ -876,14 +904,14 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                 </div>
 
                 {/* Reader or editor. */}
-                <div className={`app-panel flex-col gap-4 p-5 sm:p-8 ${showDetail ? 'flex' : 'hidden lg:flex'}`} data-kb-detail-panel>
+                <div className={`app-panel min-w-0 flex-col gap-4 p-4 sm:p-5 ${showDetail ? 'flex' : 'hidden lg:flex'}`} data-kb-detail-panel>
                     {mode === 'edit' ? (
-                        <div className="flex flex-col gap-3" data-kb-editor>
-                            <div className="flex items-center justify-between gap-2">
+                        <fieldset disabled={pending === 'save'} className="flex min-w-0 flex-col gap-3" data-requires-write data-kb-editor>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 <button
                                     type="button"
                                     onClick={cancelEdit}
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-200"
+                                    className="app-touch-target inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:underline"
                                 >
                                     <BackIcon width={14} height={14} />
                                     {openId ? 'Back to article' : 'Back to list'}
@@ -896,7 +924,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             onClick={() => setEditorTab(tab)}
                                             aria-pressed={editorTab === tab}
                                             data-kb-editor-tab={tab}
-                                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
+                                            className={`app-touch-target rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
                                                 editorTab === tab
                                                     ? 'bg-white text-zinc-950'
                                                     : 'text-zinc-400 hover:bg-zinc-800'
@@ -910,18 +938,18 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
 
                             <label htmlFor="kb-title" className="sr-only">Article title</label>
                             <input
-                                id="kb-title"
+                                autoFocus id="kb-title"
                                 value={draft.title}
                                 onChange={event => setDraft(current => ({ ...current, title: event.target.value }))}
                                 maxLength={MAX_TITLE}
                                 placeholder="Article title"
                                 data-kb-title
-                                className="app-control h-10 w-full px-3 text-base font-medium"
+                                className="app-control app-touch-target min-w-0 w-full px-3 text-base font-medium"
                             />
 
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                <div className="flex flex-1 items-center gap-2">
-                                    <label htmlFor="kb-category" className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Category</label>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                    <label htmlFor="kb-category" className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Category</label>
                                     <input
                                         id="kb-category"
                                         value={draft.category}
@@ -930,7 +958,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                         list="kb-category-options"
                                         placeholder="General"
                                         data-kb-category-input
-                                        className="app-control h-8 w-full max-w-[14rem] px-2 text-xs"
+                                        className="app-control app-touch-target min-w-0 w-full max-w-[14rem] px-2 text-xs"
                                     />
                                     <datalist id="kb-category-options">
                                         {listCategories.map(name => <option key={name} value={name} />)}
@@ -944,7 +972,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             onClick={() => setDraft(current => ({ ...current, status }))}
                                             aria-pressed={draft.status === status}
                                             data-kb-status-toggle={status}
-                                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
+                                            className={`app-touch-target rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
                                                 draft.status === status
                                                     ? status === 'published'
                                                         ? 'bg-emerald-600 text-white'
@@ -959,12 +987,12 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                             </div>
 
                             <div className="flex flex-col gap-1.5">
-                                <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Tags</span>
+                                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Tags</span>
                                 <div className="flex flex-wrap items-center gap-1">
                                     {draft.tags.map(tag => (
-                                        <span key={tag} className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
+                                        <span key={tag} className="inline-flex min-w-0 items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-300">
                                             {tag}
-                                            <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove tag ${tag}`} className="text-zinc-500 hover:text-red-400">
+                                            <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove tag ${tag}`} className="app-touch-target flex w-8 items-center justify-center text-zinc-400 hover:text-red-400">
                                                 <CloseIcon width={10} height={10} />
                                             </button>
                                         </span>
@@ -975,6 +1003,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                         value={tagInput}
                                         onChange={event => setTagInput(event.target.value)}
                                         onKeyDown={event => {
+                                            if (event.nativeEvent.isComposing) return;
                                             if (event.key === 'Enter' || event.key === ',') {
                                                 event.preventDefault();
                                                 addTag();
@@ -984,51 +1013,53 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                         maxLength={MAX_TAG}
                                         placeholder={draft.tags.length === 0 ? 'Add a tag' : 'Add another'}
                                         data-kb-tag-input
-                                        className="app-control h-7 w-32 px-2 text-[11px]"
+                                        className="app-control app-touch-target min-w-0 w-32 px-2 text-xs"
                                     />
                                 </div>
                             </div>
 
                             {editorTab === 'write' ? (
                                 <label className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Content (Markdown)</span>
+                                    <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Content (Markdown)</span>
                                     <textarea
                                         value={draft.content}
                                         onChange={event => setDraft(current => ({ ...current, content: event.target.value }))}
                                         rows={16}
                                         placeholder={'# Overview\n\nDescribe the problem and the fix.\n\n- Step one\n- Step two\n\n```\ncommand --flag\n```'}
                                         data-kb-content
-                                        className="app-control min-h-[18rem] w-full resize-y px-3 py-2 font-mono text-xs leading-5"
+                                        className="app-control min-h-[18rem] w-full resize-y px-3 py-2 font-mono text-sm leading-6"
                                     />
-                                    <span className="text-[11px] text-zinc-500">{wordCount(draft.content)} words · Markdown: headings, lists, code blocks, links, bold and italic.</span>
+                                    <span className="text-xs text-zinc-400">{wordCount(draft.content)} words · Markdown: headings, lists, code blocks, links, bold and italic.</span>
                                 </label>
                             ) : (
-                                <div className="min-h-[18rem] rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+                                <div className="app-panel-muted min-h-[18rem] p-3">
                                     <Markdown source={draft.content} />
                                 </div>
                             )}
 
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                                <button type="button" onClick={cancelEdit} disabled={pending === 'save'} className="app-secondary-button text-xs">
+                                <button type="button" onClick={cancelEdit} disabled={pending === 'save'} className="app-secondary-button app-touch-target">
                                     Cancel
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => { void save(); }}
                                     disabled={pending === 'save' || draft.title.trim().length === 0}
+                                    data-requires-write
                                     data-kb-save
-                                    className="app-primary-button text-xs"
+                                    className="app-primary-button app-touch-target"
                                 >
                                     {pending === 'save' ? 'Saving…' : openId ? 'Save changes' : 'Create article'}
                                 </button>
                             </div>
-                        </div>
+                        </fieldset>
                     ) : article ? (
                         <article className="flex flex-col gap-4" data-kb-reader={article.id}>
                             <button
                                 type="button"
-                                onClick={() => { setOpenId(null); setArticle(null); setConfirmDelete(false); }}
-                                className="inline-flex items-center gap-1 self-start text-xs font-medium text-zinc-500 hover:text-zinc-200 lg:hidden"
+                                disabled={pending !== null}
+                                onClick={() => { ++detailRequest.current; setDetailLoading(false); setOpenId(null); setArticle(null); setConfirmDelete(false); }}
+                                className="app-touch-target inline-flex items-center gap-1 self-start text-xs font-medium text-zinc-400 hover:underline lg:hidden"
                             >
                                 <BackIcon width={14} height={14} />
                                 All articles
@@ -1038,7 +1069,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                 <div className="flex flex-wrap items-start justify-between gap-3">
                                     <div className="flex min-w-0 flex-col gap-2">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <span className="rounded bg-zinc-700 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-300">
+                                            <span className="rounded bg-zinc-800 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-300">
                                                 {article.category}
                                             </span>
                                             <StatusBadge status={article.status} />
@@ -1047,22 +1078,24 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             {article.title}
                                         </h3>
                                     </div>
-                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                    <div data-requires-write hidden={viewerScoped} className="flex min-w-0 flex-wrap items-center gap-2">
                                         <button
                                             type="button"
                                             onClick={() => { void toggleStatus(article); }}
-                                            disabled={pending === 'status'}
+                                            disabled={pending !== null || detailLoading || detailFailed}
+                                            data-requires-write
                                             data-kb-toggle-status={article.id}
-                                            className="app-secondary-button text-xs"
+                                            className="app-secondary-button app-touch-target"
                                         >
                                             {article.status === 'published' ? 'Unpublish' : 'Publish'}
                                         </button>
                                         <button
                                             type="button"
                                             onClick={startEdit}
-                                            disabled={pending === 'status'}
+                                            disabled={pending !== null || detailLoading || detailFailed}
+                                            data-requires-write
                                             data-kb-edit={article.id}
-                                            className="app-secondary-button text-xs"
+                                            className="app-secondary-button app-touch-target"
                                         >
                                             <PencilIcon width={14} height={14} />
                                             Edit
@@ -1070,9 +1103,11 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                         <button
                                             type="button"
                                             onClick={() => setConfirmDelete(true)}
+                                            disabled={pending !== null || detailLoading || detailFailed}
+                                            data-requires-write
                                             data-kb-delete={article.id}
                                             aria-label={`Delete ${article.title}`}
-                                            className="app-danger-button text-xs"
+                                            className="app-danger-button app-touch-target"
                                         >
                                             <TrashIcon width={14} height={14} />
                                             Delete
@@ -1080,27 +1115,28 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                     </div>
                                 </div>
 
-                                <p className="border-b border-zinc-800 pb-4 text-sm text-zinc-500">
+                                <p className="border-b border-zinc-800 pb-4 text-sm text-zinc-400">
                                     {article.author || 'System'}
                                     {article.updated_at ? ` · updated ${formatDate(article.updated_at)}` : ''}
                                     {article.created_at ? ` · created ${formatDate(article.created_at)}` : ''}
                                 </p>
 
                                 {confirmDelete && (
-                                    <div role="alertdialog" aria-label="Confirm deletion" data-kb-delete-confirm className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/5 p-2.5 sm:flex-row sm:items-center sm:justify-between">
+                                    <div data-requires-write role="alertdialog" aria-label="Confirm deletion" data-kb-delete-confirm className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/5 p-2.5 sm:flex-row sm:items-center sm:justify-between">
                                         <p className="text-xs leading-5 text-red-300">
                                             Delete “{article.title}”? This permanently removes the article and cannot be undone.
                                         </p>
-                                        <div className="flex shrink-0 items-center gap-2">
-                                            <button type="button" onClick={() => setConfirmDelete(false)} className="app-secondary-button text-xs">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button type="button" autoFocus disabled={pending !== null} onClick={() => setConfirmDelete(false)} className="app-secondary-button app-touch-target">
                                                 Cancel
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => { void remove(); }}
                                                 disabled={pending === 'delete'}
+                                                data-requires-write
                                                 data-kb-delete-confirm-button
-                                                className="app-danger-button text-xs"
+                                                className="app-danger-button app-touch-target"
                                             >
                                                 {pending === 'delete' ? 'Deleting…' : 'Delete article'}
                                             </button>
@@ -1112,17 +1148,21 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                             </header>
 
                             <div>
-                                {detailLoading ? <p className="text-xs text-zinc-500">Loading article…</p> : <Markdown source={article.content} />}
+                                {detailLoading ? (
+                                    <p role="status" className="text-xs text-zinc-400">Loading article…</p>
+                                ) : detailFailed ? (
+                                    <button type="button" className="app-secondary-button app-touch-target" onClick={() => void openArticle(article.id)}>Retry loading article</button>
+                                ) : <Markdown source={article.content} />}
                             </div>
                         </article>
                     ) : (
                         <div className="flex min-h-[18rem] flex-col items-center justify-center gap-2 text-center" data-kb-placeholder>
-                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-800 text-zinc-500">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-800 text-zinc-400">
                                 <BookIcon width={18} height={18} />
                             </span>
                             <p className="text-sm font-medium text-zinc-300">No article selected</p>
-                            <p className="max-w-xs text-xs leading-5 text-zinc-500">
-                                Pick an article from the list to read it, or create a new one with <span className="font-medium">New article</span>.
+                            <p className="max-w-xs text-xs leading-5 text-zinc-400">
+                                Pick an article from the list to read it.
                             </p>
                         </div>
                     )}
@@ -1163,18 +1203,18 @@ export const KnowledgeBaseSummaryWidget = ({ accountDisplayName }: WidgetProps) 
         : 'this workspace';
 
     return (
-        <section className="app-panel flex h-full flex-col gap-2 p-4" data-plugin-extension="kb-summary">
+        <section className="app-panel flex h-full min-w-0 flex-col gap-3 p-4" style={{ overflowWrap: 'anywhere' }} data-plugin-extension="kb-summary">
             <header className="flex flex-col gap-0.5">
-                <p className="app-eyebrow">Knowledge Base</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Knowledge Base</p>
                 <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Published articles</h3>
             </header>
             {failed ? (
-                <p className="app-subtitle">The knowledge base is unavailable right now.</p>
+                <p role="alert" className="text-sm text-red-300">The knowledge base is unavailable right now.</p>
             ) : count === null ? (
-                <p className="app-subtitle" data-kb-summary-loading>Loading…</p>
+                <p role="status" className="text-sm leading-5 text-zinc-400" data-kb-summary-loading>Loading…</p>
             ) : (
                 <>
-                    <p className="app-subtitle" data-kb-summary-count={count}>
+                    <p role="status" className="text-sm leading-5 text-zinc-400" data-kb-summary-count={count}>
                         {count === 1 ? '1 published article' : `${count} published articles`} for {who}.
                     </p>
                     {articles.length > 0 ? (
@@ -1183,20 +1223,20 @@ export const KnowledgeBaseSummaryWidget = ({ accountDisplayName }: WidgetProps) 
                                 <li key={article.id} className="flex items-center justify-between gap-2">
                                     <a
                                         href="/p/plugin.kb"
-                                        className="truncate text-xs text-zinc-700 hover:text-blue-600 hover:underline dark:text-zinc-300 dark:hover:text-blue-400"
+                                        title={article.title} className="min-w-0 flex-1 truncate text-xs text-zinc-700 hover:text-blue-600 hover:underline dark:text-zinc-300 dark:hover:text-blue-400"
                                     >
                                         • {article.title}
                                     </a>
-                                    <span className="shrink-0 text-[10px] uppercase tracking-wide text-zinc-400">{article.category}</span>
+                                    <span title={article.category} style={{ maxWidth: '40%' }} className="truncate text-xs uppercase tracking-wide text-zinc-400">{article.category}</span>
                                 </li>
                             ))}
                         </ul>
                     ) : (
-                        <p className="text-xs leading-5 text-zinc-500">No published articles yet.</p>
+                        <p className="text-xs leading-5 text-zinc-400">No published articles yet.</p>
                     )}
                 </>
             )}
-            <a href="/p/plugin.kb" className="mt-auto text-xs font-medium text-blue-600 underline-offset-2 hover:underline dark:text-blue-400">
+            <a href="/p/plugin.kb" className="app-touch-target mt-auto inline-flex items-center self-start text-sm font-medium text-blue-600 underline-offset-2 hover:underline dark:text-blue-400">
                 Open knowledge base
             </a>
         </section>
