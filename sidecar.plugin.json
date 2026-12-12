@@ -2,7 +2,7 @@
   "id": "plugin.kb",
   "name": "Knowledge Base",
   "description": "Shared IT knowledge base articles with categories, tags, search, and AI context.",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "sidecarCompat": "^1.1.0",
   "defaultState": "disabled",
   "permissions": ["read", "write", "manage_settings"],

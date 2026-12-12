@@ -56,7 +56,7 @@ const MAX_TAG = 40;
 const STATUS_FILTERS: readonly { id: StatusFilter; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'published', label: 'Published' },
-    { id: 'draft', label: 'Drafts' },
+    { id: 'draft', label: 'Draft' },
 ];
 
 const EMPTY_DRAFT: ArticleDraft = { title: '', content: '', category: 'General', tags: [], status: 'published' };
@@ -113,7 +113,7 @@ const emptyList = (error: string | null): ListPayload => ({
 });
 
 const parseList = (body: unknown): ListPayload => {
-    if (!isRecord(body)) return emptyList('unavailable');
+    if (!isRecord(body) || (!Array.isArray(body.items) && !body.error)) return emptyList('unavailable');
     const error = typeof body.error === 'string' ? body.error : null;
     const items = Array.isArray(body.items)
         ? body.items.map(parseArticle).filter((item): item is Article => item !== null)
@@ -135,7 +135,11 @@ const call = async (url: string, init?: RequestInit): Promise<unknown> => {
         cache: 'no-store',
         headers: { accept: 'application/json', ...(init?.body ? { 'content-type': 'application/json' } : {}), ...init?.headers },
     });
-    return response.json().catch(() => null) as Promise<unknown>;
+    const body: unknown = await response.json().catch(() => null);
+    if (response.ok === false && (!isRecord(body) || typeof body.error !== 'string')) {
+        return { error: response.status === 404 ? 'not_found' : 'unavailable' };
+    }
+    return body;
 };
 
 const ERROR_COPY: Readonly<Record<string, string>> = Object.freeze({
@@ -430,7 +434,7 @@ const StatusBadge = ({ status }: { status: ArticleStatus }) => (
 const TagChips = ({ tags }: { tags: string[] }) => {
     if (tags.length === 0) return null;
     return (
-        <ul className="flex flex-wrap items-center gap-1">
+        <ul className="mt-auto flex flex-wrap gap-1.5">
             {tags.map(tag => (
                 <li
                     key={tag}
@@ -447,6 +451,23 @@ const TagChips = ({ tags }: { tags: string[] }) => {
 /* -------------------------------------------------------------------------- */
 /* pages — full-screen knowledge base page                                    */
 /* -------------------------------------------------------------------------- */
+
+const articleFromUrl = () => typeof window === 'undefined'
+    ? null
+    : new URLSearchParams(window.location.search).get('article') || null;
+
+const articlePath = (id: string, path = '/p/plugin.kb') => path + '?article=' + encodeURIComponent(id);
+
+const CategoryBadge = ({ name }: { name: string }) => (
+    <span className="rounded bg-zinc-800 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-300 dark:bg-zinc-700">
+        {name}
+    </span>
+);
+
+const filterClass = (active: boolean) =>
+    'rounded-lg border px-3 py-1.5 text-xs font-semibold transition ' + (active
+        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
+        : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800');
 
 export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: PageProps) => {
     const base = typeof apiBase === 'string' && apiBase.startsWith('/api/p/') ? apiBase : DEFAULT_API_BASE;
@@ -466,10 +487,9 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
     const [notice, setNotice] = useState<string | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
 
-    const [openId, setOpenId] = useState<string | null>(null);
+    const [openId, setOpenId] = useState(articleFromUrl);
     const [article, setArticle] = useState<Article | null>(null);
-    const [detailFailed, setDetailFailed] = useState(false);
-    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailLoading, setDetailLoading] = useState(Boolean(openId));
     const [mode, setMode] = useState<'read' | 'edit'>('read');
     const [draft, setDraft] = useState<ArticleDraft>(EMPTY_DRAFT);
     const [tagInput, setTagInput] = useState('');
@@ -492,9 +512,53 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
         return [...seen].sort((a, b) => a.localeCompare(b));
     }, [categories, items]);
 
-    /** Without a `?search=`, the server returns the whole (viewer-scoped) list. */
+    const readOnly = viewerScoped || (typeof document !== 'undefined' && document.documentElement.dataset.securityLevel === 'viewer');
+    const showList = !openId && mode === 'read';
+    const page = useRef<HTMLDivElement>(null);
+    const routeVersion = useRef(0);
     const listRequest = useRef(0);
     const detailRequest = useRef(0);
+
+    // History traversal also cancels UI updates from requests started on the previous page.
+    const switchPage = useCallback((id: string | null, saved: Article | null = null) => {
+        ++routeVersion.current;
+        ++listRequest.current;
+        ++detailRequest.current;
+        setOpenId(id);
+        setArticle(saved);
+        setMode('read');
+        setConfirmDelete(false);
+        setDraft(EMPTY_DRAFT);
+        setTagInput('');
+        setPending(null);
+        setImporting(false);
+        setError(null);
+        setNotice(null);
+        setDetailLoading(Boolean(id && !saved));
+        setLoading(!id);
+        setReloadKey(key => key + 1);
+    }, []);
+
+    const navigate = (id: string | null, saved: Article | null = null, replace = false) => {
+        const path = window.location.pathname;
+        const url = id ? articlePath(id, path) : path;
+        if (replace) window.history.replaceState(window.history.state, '', url);
+        else window.history.pushState(window.history.state, '', url);
+        switchPage(id, saved);
+    };
+
+    useEffect(() => {
+        const onPopState = () => switchPage(articleFromUrl());
+        window.addEventListener('popstate', onPopState);
+        return () => window.removeEventListener('popstate', onPopState);
+    }, [switchPage]);
+
+    useEffect(() => {
+        if (!routeVersion.current || mode === 'edit') return;
+        page.current?.focus({ preventScroll: true });
+        page.current?.scrollIntoView?.({ block: 'start' });
+    }, [openId, mode]);
+
     const load = useCallback(async () => {
         const request = ++listRequest.current;
         setLoading(true);
@@ -514,15 +578,20 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             setViewerScoped(parsed.viewerScoped);
             setError(errorCopy(parsed.error));
         } catch {
-            if (request === listRequest.current) setError(ERROR_COPY.unavailable);
+            if (request === listRequest.current) {
+                setItems([]);
+                setError(ERROR_COPY.unavailable);
+            }
         } finally {
             if (request === listRequest.current) setLoading(false);
         }
     }, [base, term, category, statusFilter]);
 
     useEffect(() => {
+        if (!showList) return;
         void load();
-    }, [load, reloadKey]);
+        return () => { ++listRequest.current; };
+    }, [showList, load, reloadKey]);
 
     // A short debounce keeps typing from firing a request per keystroke.
     useEffect(() => {
@@ -530,45 +599,37 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
         return () => clearTimeout(timer);
     }, [search]);
 
-    const openArticle = useCallback(async (id: string) => {
+    const loadArticle = useCallback(async (id: string) => {
         const request = ++detailRequest.current;
-        setOpenId(id);
-        setMode('read');
-        setConfirmDelete(false);
-        setEditorTab('write');
         setError(null);
-        setNotice(null);
-        setArticle(current => (current?.id === id ? current : items.find(item => item.id === id) ?? null));
-        setDetailFailed(false);
         setDetailLoading(true);
         try {
             const body = await call(`${base}/articles/${encodeURIComponent(id)}`);
             if (request !== detailRequest.current) return;
             const record = isRecord(body) ? body : {};
             if (typeof record.error === 'string') {
-                setDetailFailed(true);
                 setError(errorCopy(record.error));
                 return;
             }
             const parsed = parseArticle(record.item);
-            if (!parsed) throw new Error();
+            if (!parsed || parsed.id !== id) throw new Error();
             setArticle(parsed);
         } catch {
             if (request === detailRequest.current) {
-                setDetailFailed(true);
                 setError(ERROR_COPY.unavailable);
             }
         } finally {
             if (request === detailRequest.current) setDetailLoading(false);
         }
-    }, [base, items]);
+    }, [base]);
+
+    useEffect(() => {
+        if (!openId || article?.id === openId) return;
+        void loadArticle(openId);
+        return () => { ++detailRequest.current; };
+    }, [openId, article?.id, loadArticle, reloadKey]);
 
     const startCreate = () => {
-        ++detailRequest.current;
-        setDetailFailed(false);
-        setDetailLoading(false);
-        setOpenId(null);
-        setArticle(null);
         setDraft(EMPTY_DRAFT);
         setTagInput('');
         setMode('edit');
@@ -622,6 +683,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             return;
         }
         const editingId = openId;
+        const version = routeVersion.current;
         setPending('save');
         setError(null);
         setNotice(null);
@@ -636,6 +698,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             const body = editingId
                 ? await call(`${base}/articles/${encodeURIComponent(editingId)}`, { method: 'PATCH', body: JSON.stringify(payload) })
                 : await call(`${base}/articles`, { method: 'POST', body: JSON.stringify(payload) });
+            if (version !== routeVersion.current) return;
             const record = isRecord(body) ? body : {};
             if (typeof record.error === 'string') {
                 setError(errorCopy(record.error));
@@ -643,71 +706,77 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             }
             const saved = parseArticle(record.item);
             if (!saved) throw new Error();
-            setMode('read');
+            if (editingId) {
+                setArticle(saved);
+                setMode('read');
+            } else {
+                navigate(saved.id, saved);
+            }
             setNotice(editingId ? 'Article updated.' : 'Article created.');
-            setArticle(saved);
-            setOpenId(saved.id);
-            setReloadKey(key => key + 1);
         } catch {
-            setError(ERROR_COPY.unavailable);
+            if (version === routeVersion.current) setError(ERROR_COPY.unavailable);
         } finally {
-            setPending(null);
+            if (version === routeVersion.current) setPending(null);
         }
     };
 
     const toggleStatus = async (item: Article) => {
+        const version = routeVersion.current;
         setPending('status');
         setError(null);
         setNotice(null);
         try {
             const next: ArticleStatus = item.status === 'published' ? 'draft' : 'published';
             const body = await call(`${base}/articles/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+            if (version !== routeVersion.current) return;
             const record = isRecord(body) ? body : {};
             if (typeof record.error === 'string') {
                 setError(errorCopy(record.error));
                 return;
             }
             const saved = parseArticle(record.item);
-            if (saved) setArticle(saved);
+            if (!saved) throw new Error();
+            setArticle(saved);
             setNotice(next === 'published' ? 'Article published.' : 'Article moved to drafts.');
-            setReloadKey(key => key + 1);
         } catch {
-            setError(ERROR_COPY.unavailable);
+            if (version === routeVersion.current) setError(ERROR_COPY.unavailable);
         } finally {
-            setPending(null);
+            if (version === routeVersion.current) setPending(null);
         }
     };
 
     const remove = async () => {
         if (!article) return;
+        const version = routeVersion.current;
         setPending('delete');
         setError(null);
         setNotice(null);
         try {
             const body = await call(`${base}/articles/${encodeURIComponent(article.id)}`, { method: 'DELETE' });
+            if (version !== routeVersion.current) return;
             const record = isRecord(body) ? body : {};
             if (typeof record.error === 'string') {
                 setError(errorCopy(record.error));
                 return;
             }
-            setConfirmDelete(false);
-            setArticle(null);
-            setOpenId(null);
+            if (record.deleted !== article.id) throw new Error();
+            navigate(null, null, true);
             setNotice('Article deleted.');
-            setReloadKey(key => key + 1);
         } catch {
-            setError(ERROR_COPY.unavailable);
+            if (version === routeVersion.current) setError(ERROR_COPY.unavailable);
         } finally {
-            setPending(null);
+            if (version === routeVersion.current) setPending(null);
         }
     };
 
     const importLegacy = async () => {
+        const version = routeVersion.current;
         setImporting(true);
         setError(null);
         setNotice(null);
         try {
             const body = await call(`${base}/import-legacy`, { method: 'POST' });
+            if (version !== routeVersion.current) return;
             const record = isRecord(body) ? body : {};
             if (typeof record.error === 'string') {
                 setError(errorCopy(record.error));
@@ -717,16 +786,14 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
             setNotice(imported === 1 ? 'Imported 1 legacy article.' : `Imported ${imported} legacy articles.`);
             setReloadKey(key => key + 1);
         } catch {
-            setError(ERROR_COPY.unavailable);
+            if (version === routeVersion.current) setError(ERROR_COPY.unavailable);
         } finally {
-            setImporting(false);
+            if (version === routeVersion.current) setImporting(false);
         }
     };
 
-    const showDetail = mode === 'edit' || openId !== null;
-
-    return (
-        <div className="app-page min-w-0 space-y-6" style={{ overflowWrap: 'anywhere' }} data-plugin-extension="kb-home" data-kb-subpath={typeof subpath === 'string' ? subpath : ''}>
+    const list = showList && (
+        <div className="space-y-6" data-kb-list-panel>
             {/* Top bar: search and actions. The host already renders the page header. */}
             <div className="app-panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="relative min-w-0 flex-1">
@@ -738,50 +805,250 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                         id="kb-search"
                         type="search"
                         value={search}
-                        onChange={event => {
-                            setSearch(event.target.value);
-                            if (openId && pending === null && !window.matchMedia('(min-width: 64rem)').matches) {
-                                ++detailRequest.current;
-                                setOpenId(null);
-                                setArticle(null);
-                                setConfirmDelete(false);
-                                setDetailLoading(false);
-                            }
-                        }}
+                        onChange={event => setSearch(event.target.value)}
                         placeholder="Search titles, content and categories"
                         maxLength={80}
-                        disabled={mode === 'edit'}
                         data-kb-search
-                        className="app-control app-touch-target min-w-0 w-full pl-9 pr-4 text-sm"
+                        className="app-control h-10 min-w-0 w-full pl-9 pr-4 text-sm"
                     />
                 </div>
-                <div data-requires-write hidden={viewerScoped} className="flex min-w-0 flex-wrap items-center gap-2">
-                    {isAdmin && (
+                {!readOnly && (
+                    <div data-requires-write className="flex min-w-0 flex-wrap items-center gap-2">
+                        {isAdmin && (
+                            <button
+                                type="button"
+                                onClick={() => { void importLegacy(); }}
+                                disabled={importing}
+                                data-requires-write
+                                data-kb-import
+                                className="app-secondary-button app-touch-target"
+                            >
+                                <ImportIcon width={14} height={14} />
+                                {importing ? 'Importing…' : 'Import legacy'}
+                            </button>
+                        )}
                         <button
                             type="button"
-                            onClick={() => { void importLegacy(); }}
-                            disabled={importing || pending !== null || mode === 'edit'}
+                            onClick={startCreate}
+                            disabled={importing}
                             data-requires-write
-                            data-kb-import
-                            className="app-secondary-button app-touch-target"
+                            data-kb-new
+                            className="app-primary-button app-touch-target"
                         >
-                            <ImportIcon width={14} height={14} />
-                            {importing ? 'Importing…' : 'Import legacy'}
+                            <PlusIcon width={14} height={14} /> New article
                         </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={startCreate}
-                        disabled={pending !== null || mode === 'edit'}
-                        data-requires-write
-                        data-kb-new
-                        className="app-primary-button app-touch-target"
-                    >
-                        <PlusIcon width={14} height={14} /> New article
-                    </button>
+                    </div>
+                )}
+            </div>
+
+            <div className="space-y-3">
+                {!readOnly && (
+                    <div className="flex flex-wrap items-center gap-1.5" data-requires-write role="group" aria-label="Article status">
+                        {STATUS_FILTERS.map(entry => (
+                            <button
+                                key={entry.id}
+                                type="button"
+                                onClick={() => setStatusFilter(entry.id)}
+                                aria-pressed={statusFilter === entry.id}
+                                data-kb-status-filter={entry.id}
+                                className={filterClass(statusFilter === entry.id)}
+                            >
+                                {entry.label}{entry.id !== 'all' && ` (${counts[entry.id]})`}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Article category">
+                    {['all', ...listCategories.filter(name => name !== 'all')].map(name => (
+                        <button
+                            key={name}
+                            type="button"
+                            onClick={() => setCategory(name)}
+                            aria-pressed={category === name}
+                            data-kb-category={name}
+                            className={filterClass(category === name)}
+                        >
+                            {name === 'all' ? 'All categories' : name}
+                        </button>
+                    ))}
                 </div>
             </div>
 
+            {loading ? (
+                <p role="status" className="text-sm text-zinc-400" data-kb-loading>Loading articles…</p>
+            ) : error && !items.length ? (
+                <button type="button" className="app-secondary-button app-touch-target" onClick={() => void load()}>Retry loading articles</button>
+            ) : !items.length ? (
+                <div className="app-empty-state flex-col gap-3 px-4" style={{ color: '#a1a1aa' }} role="status" data-kb-empty>
+                    {term || category !== 'all' || statusFilter !== 'all' ? (
+                        <>
+                            No articles match these filters.
+                            <button
+                                type="button"
+                                className="app-secondary-button app-touch-target"
+                                onClick={() => { setSearch(''); setTerm(''); setCategory('all'); setStatusFilter('all'); }}
+                            >
+                                Clear filters
+                            </button>
+                        </>
+                    ) : 'No articles yet.'}
+                </div>
+            ) : (
+                <>
+                    <p className="sr-only" role="status" data-kb-result-count={items.length}>
+                        {items.length === 1 ? '1 article' : `${items.length} articles`}
+                    </p>
+                    <ul className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3" data-kb-list>
+                        {items.map(item => (
+                            <li key={item.id} className="min-w-0">
+                                <a
+                                    href={articlePath(item.id, window.location.pathname)}
+                                    onClick={event => {
+                                        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                                        event.preventDefault();
+                                        navigate(item.id);
+                                    }}
+                                    data-kb-article={item.id}
+                                    className="app-panel app-panel-interactive flex h-full flex-col gap-3 p-5 text-left sm:p-6"
+                                >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <CategoryBadge name={item.category} />
+                                        <StatusBadge status={item.status} />
+                                        {item.updated_at && (
+                                            <time dateTime={item.updated_at} className="ml-auto text-xs text-zinc-400">
+                                                {formatDate(item.updated_at)}
+                                            </time>
+                                        )}
+                                    </div>
+                                    <h2 className="text-lg font-semibold tracking-tight text-zinc-100">{item.title}</h2>
+                                    <div className="flex-1">
+                                        <p className="line-clamp-3 text-sm leading-6 text-zinc-400">
+                                            {item.content.replace(/[#>*`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) || 'No content yet.'}
+                                        </p>
+                                    </div>
+                                    <TagChips tags={item.tags} />
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            )}
+        </div>
+    );
+
+    const reader = openId && mode === 'read' && (
+        <div className="space-y-4" data-kb-detail-panel>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <button type="button" className="app-secondary-button app-touch-target" onClick={() => navigate(null)} disabled={pending !== null}>
+                    <BackIcon /> Back to articles
+                </button>
+                {article && !readOnly && (
+                    <div className="flex flex-wrap items-center gap-2" data-requires-write>
+                        <button
+                            type="button"
+                            className="app-secondary-button app-touch-target"
+                            onClick={startEdit}
+                            disabled={pending !== null}
+                            data-requires-write
+                            data-kb-edit={article.id}
+                        >
+                            <PencilIcon /> Edit article
+                        </button>
+                        <button
+                            type="button"
+                            className="app-secondary-button app-touch-target"
+                            onClick={() => { setConfirmDelete(false); void toggleStatus(article); }}
+                            disabled={pending !== null}
+                            data-requires-write
+                            data-kb-toggle-status={article.id}
+                        >
+                            {pending === 'status' ? 'Updating…' : article.status === 'published' ? 'Unpublish' : 'Publish'}
+                        </button>
+                        <button
+                            type="button"
+                            className="app-danger-button app-touch-target"
+                            onClick={() => setConfirmDelete(true)}
+                            disabled={pending !== null || confirmDelete}
+                            data-requires-write
+                            data-kb-delete={article.id}
+                        >
+                            <TrashIcon /> Delete
+                        </button>
+                    </div>
+                )}
+            </div>
+            {article ? (
+                <>
+                    {confirmDelete && (
+                        <div data-requires-write role="alertdialog" aria-label="Confirm deletion" data-kb-delete-confirm className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/5 p-2.5 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-xs leading-5 text-red-300">
+                                Delete “{article.title}”? This permanently removes the article and cannot be undone.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button type="button" autoFocus disabled={pending !== null} onClick={() => setConfirmDelete(false)} className="app-secondary-button app-touch-target">
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { void remove(); }}
+                                    disabled={pending === 'delete'}
+                                    data-requires-write
+                                    data-kb-delete-confirm-button
+                                    className="app-danger-button app-touch-target"
+                                >
+                                    {pending === 'delete' ? 'Deleting…' : 'Delete article'}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    <article className="app-panel min-w-0 space-y-6 p-5 sm:p-8" data-kb-reader={article.id}>
+                        <header className="space-y-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <CategoryBadge name={article.category} />
+                                <StatusBadge status={article.status} />
+                                <TagChips tags={article.tags} />
+                            </div>
+                            <h2
+                                className="text-2xl font-semibold tracking-tight text-zinc-100"
+                                style={{ fontSize: 'clamp(1.5rem, 4.6875vw, 1.875rem)', lineHeight: 1.2 }}
+                                data-kb-reader-title
+                            >
+                                {article.title}
+                            </h2>
+                            <p className="border-b border-zinc-800 pb-4 text-sm text-zinc-500">
+                                {article.author || 'System'}
+                                {article.updated_at && ` · Updated ${formatDate(article.updated_at)}`}
+                            </p>
+                        </header>
+                        {article.status === 'draft' && (
+                            <p className="rounded-lg border border-amber-900/70 bg-amber-950/40 p-3 text-sm text-amber-300">
+                                This article is a draft. Publish it to make it available to viewers.
+                            </p>
+                        )}
+                        <Markdown source={article.content} />
+                    </article>
+                </>
+            ) : detailLoading || !error ? (
+                <p role="status" className="app-panel p-5 text-sm text-zinc-400" data-kb-loading>Loading article…</p>
+            ) : (
+                <div className="app-empty-state flex-col gap-3 px-4" data-kb-placeholder>
+                    <BookIcon width={24} height={24} />
+                    <p className="text-sm text-zinc-300">{error === ERROR_COPY.not_found ? 'Article not found' : 'Unable to load article'}</p>
+                    <button type="button" className="app-secondary-button app-touch-target" onClick={() => void loadArticle(openId)}>Retry</button>
+                </div>
+            )}
+        </div>
+    );
+
+    return (
+        <div
+            ref={page}
+            tabIndex={-1}
+            className="app-page min-w-0 space-y-6"
+            style={{ overflowWrap: 'anywhere' }}
+            data-plugin-extension="kb-home"
+            data-kb-subpath={typeof subpath === 'string' ? subpath : ''}
+        >
             {error && (
                 <p role="alert" data-kb-error className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-xs leading-5 text-red-700 dark:text-red-300">
                     {error}
@@ -793,381 +1060,151 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                 </p>
             )}
 
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-                {/* Filters and the article list. */}
-                <div className={`app-panel min-w-0 flex-col gap-3 p-3 ${showDetail ? 'hidden lg:flex' : 'flex'}`} data-kb-list-panel>
-                    <div className="flex flex-wrap items-center gap-1.5" data-requires-write hidden={viewerScoped} role="group" aria-label="Article status">
-                        {STATUS_FILTERS.map(entry => (
-                            <button
-                                key={entry.id}
-                                type="button"
-                                onClick={() => setStatusFilter(entry.id)}
-                                aria-pressed={statusFilter === entry.id}
-                                data-kb-status-filter={entry.id}
-                                className={`app-touch-target rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
-                                    statusFilter === entry.id
-                                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
-                                        : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                                }`}
-                            >
-                                {entry.label}{entry.id === 'all' ? '' : ' (' + counts[entry.id] + ')'}
-                            </button>
-                        ))}
+            {list}
+            {reader}
+            {mode === 'edit' && (
+                <fieldset disabled={pending === 'save'} className="app-panel min-w-0 space-y-4 p-5 sm:p-6" data-requires-write data-kb-editor>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-xl font-semibold text-zinc-100">{openId ? 'Edit article' : 'New article'}</h2>
+                        <div className="flex items-center gap-1 rounded-lg border border-zinc-800 p-0.5" role="group" aria-label="Editor view">
+                            {(['write', 'preview'] as const).map(tab => (
+                                <button
+                                    key={tab}
+                                    type="button"
+                                    onClick={() => setEditorTab(tab)}
+                                    aria-pressed={editorTab === tab}
+                                    data-kb-editor-tab={tab}
+                                    className={`app-touch-target rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
+                                        editorTab === tab
+                                            ? 'bg-white text-zinc-950'
+                                            : 'text-zinc-400 hover:bg-zinc-800'
+                                    }`}
+                                >
+                                    {tab}
+                                </button>
+                            ))}
+                        </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 overflow-y-auto p-1" style={{ maxHeight: '12rem' }} role="group" aria-label="Article category">
+                    <label htmlFor="kb-title" className="sr-only">Article title</label>
+                    <input
+                        autoFocus id="kb-title"
+                        value={draft.title}
+                        onChange={event => setDraft(current => ({ ...current, title: event.target.value }))}
+                        maxLength={MAX_TITLE}
+                        placeholder="Article title"
+                        data-kb-title
+                        className="app-control app-touch-target min-w-0 w-full px-3 text-base font-medium"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <label htmlFor="kb-category" className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Category</label>
+                            <input
+                                id="kb-category"
+                                value={draft.category}
+                                onChange={event => setDraft(current => ({ ...current, category: event.target.value }))}
+                                maxLength={60}
+                                list="kb-category-options"
+                                placeholder="General"
+                                data-kb-category-input
+                                className="app-control app-touch-target min-w-0 w-full max-w-[14rem] px-2 text-xs"
+                            />
+                            <datalist id="kb-category-options">
+                                {listCategories.map(name => <option key={name} value={name} />)}
+                            </datalist>
+                        </div>
+                        <div className="flex items-center gap-1 rounded-lg border border-zinc-800 p-0.5" role="group" aria-label="Publication status">
+                            {(['published', 'draft'] as const).map(status => (
+                                <button
+                                    key={status}
+                                    type="button"
+                                    onClick={() => setDraft(current => ({ ...current, status }))}
+                                    aria-pressed={draft.status === status}
+                                    data-kb-status-toggle={status}
+                                    className={`app-touch-target rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
+                                        draft.status === status
+                                            ? status === 'published'
+                                                ? 'bg-emerald-950/60 text-emerald-300'
+                                                : 'bg-amber-500 text-zinc-950'
+                                            : 'text-zinc-400 hover:bg-zinc-800'
+                                    }`}
+                                >
+                                    {status}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Tags</span>
+                        <div className="flex flex-wrap items-center gap-1">
+                            {draft.tags.map(tag => (
+                                <span key={tag} className="inline-flex min-w-0 items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-300">
+                                    {tag}
+                                    <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove tag ${tag}`} className="app-touch-target flex w-8 items-center justify-center text-zinc-400 hover:text-red-400">
+                                        <CloseIcon width={10} height={10} />
+                                    </button>
+                                </span>
+                            ))}
+                            <label htmlFor="kb-tag" className="sr-only">Add a tag</label>
+                            <input
+                                id="kb-tag"
+                                value={tagInput}
+                                onChange={event => setTagInput(event.target.value)}
+                                onKeyDown={event => {
+                                    if (event.nativeEvent.isComposing) return;
+                                    if (event.key === 'Enter' || event.key === ',') {
+                                        event.preventDefault();
+                                        addTag();
+                                    }
+                                }}
+                                onBlur={addTag}
+                                maxLength={MAX_TAG}
+                                placeholder={draft.tags.length === 0 ? 'Add a tag' : 'Add another'}
+                                data-kb-tag-input
+                                className="app-control app-touch-target min-w-0 w-32 px-2 text-xs"
+                            />
+                        </div>
+                    </div>
+
+                    {editorTab === 'write' ? (
+                        <label className="flex flex-col gap-1.5">
+                            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Content (Markdown)</span>
+                            <textarea
+                                value={draft.content}
+                                onChange={event => setDraft(current => ({ ...current, content: event.target.value }))}
+                                maxLength={60_000}
+                                rows={16}
+                                placeholder={'# Overview\n\nDescribe the problem and the fix.\n\n- Step one\n- Step two\n\n```\ncommand --flag\n```'}
+                                data-kb-content
+                                className="app-control min-h-[30rem] w-full resize-y px-3 py-2 font-mono text-sm leading-6"
+                            />
+                            <span className="text-xs text-zinc-400">{wordCount(draft.content)} words · Markdown: headings, lists, code blocks, links, bold and italic.</span>
+                        </label>
+                    ) : (
+                        <div className="app-panel-muted min-h-[30rem] p-3">
+                            <Markdown source={draft.content} />
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button type="button" onClick={cancelEdit} disabled={pending === 'save'} className="app-secondary-button app-touch-target">
+                            Cancel
+                        </button>
                         <button
                             type="button"
-                            onClick={() => setCategory('all')}
-                            aria-pressed={category === 'all'}
-                            data-kb-category="all"
-                            className={`app-touch-target rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
-                                category === 'all'
-                                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
-                                    : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                            }`}
+                            onClick={() => { void save(); }}
+                            disabled={pending === 'save' || draft.title.trim().length === 0}
+                            data-requires-write
+                            data-kb-save
+                            className="app-primary-button app-touch-target"
                         >
-                            All categories
+                            {pending === 'save' ? 'Saving…' : openId ? 'Save changes' : 'Create article'}
                         </button>
-                        {listCategories.map(name => (
-                            <button
-                                key={name}
-                                type="button"
-                                onClick={() => setCategory(name)}
-                                aria-pressed={category === name}
-                                data-kb-category={name}
-                                className={`app-touch-target rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
-                                    category === name
-                                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
-                                        : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                                }`}
-                            >
-                                {name}
-                            </button>
-                        ))}
                     </div>
-
-                    <div className="flex items-center justify-between text-xs text-zinc-400" data-kb-result-count={items.length}>
-                        <span>{loading ? 'Loading…' : `${items.length} ${items.length === 1 ? 'article' : 'articles'}`}</span>
-                        {category !== 'all' && (
-                            <button type="button" onClick={() => setCategory('all')} className="font-medium text-blue-400 hover:underline">
-                                Clear category
-                            </button>
-                        )}
-                    </div>
-
-                    {loading ? (
-                        <p role="status" className="text-xs leading-5 text-zinc-400" data-kb-loading>Loading articles…</p>
-                    ) : error && !items.length ? (
-                        <button type="button" className="app-secondary-button app-touch-target" onClick={() => void load()}>Retry loading articles</button>
-                    ) : items.length === 0 ? (
-                        <div className="app-empty-state px-4" style={{ color: '#a1a1aa' }} role="status" data-kb-empty>
-                            {term.length > 0 || category !== 'all' || statusFilter !== 'all'
-                                ? 'No articles match these filters.'
-                                : 'No articles yet.'}
-                        </div>
-                    ) : (
-                        <ul className="flex max-h-[32rem] flex-col gap-1.5 overflow-y-auto p-1" data-kb-list>
-                            {items.map(item => (
-                                <li key={item.id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => { void openArticle(item.id); }}
-                                        disabled={pending !== null || mode === 'edit'}
-                                        data-kb-article={item.id}
-                                        aria-current={openId === item.id ? 'true' : undefined}
-                                        className={`flex w-full flex-col gap-1 rounded-lg border p-2.5 text-left transition ${
-                                            openId === item.id
-                                                ? 'border-blue-500/40 bg-blue-500/10'
-                                                : 'border-zinc-800 hover:bg-zinc-900/70'
-                                        }`}
-                                    >
-                                        <span className="flex w-full items-start justify-between gap-2">
-                                            <span className="min-w-0 line-clamp-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.title}</span>
-                                            <StatusBadge status={item.status} />
-                                        </span>
-                                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
-                                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-medium text-zinc-300">{item.category}</span>
-                                            {item.updated_at && <span>updated {formatDate(item.updated_at)}</span>}
-                                            {item.tags.length > 0 && <span>· {item.tags.length === 1 ? '1 tag' : `${item.tags.length} tags`}</span>}
-                                        </span>
-                                        {item.content.trim().length > 0 && (
-                                            <span className="line-clamp-2 text-xs leading-4 text-zinc-400">
-                                                {item.content.replace(/[#>*`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}
-                                            </span>
-                                        )}
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-
-                {/* Reader or editor. */}
-                <div className={`app-panel min-w-0 flex-col gap-4 p-4 sm:p-5 ${showDetail ? 'flex' : 'hidden lg:flex'}`} data-kb-detail-panel>
-                    {mode === 'edit' ? (
-                        <fieldset disabled={pending === 'save'} className="flex min-w-0 flex-col gap-3" data-requires-write data-kb-editor>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <button
-                                    type="button"
-                                    onClick={cancelEdit}
-                                    className="app-touch-target inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:underline"
-                                >
-                                    <BackIcon width={14} height={14} />
-                                    {openId ? 'Back to article' : 'Back to list'}
-                                </button>
-                                <div className="flex items-center gap-1 rounded-lg border border-zinc-800 p-0.5" role="group" aria-label="Editor view">
-                                    {(['write', 'preview'] as const).map(tab => (
-                                        <button
-                                            key={tab}
-                                            type="button"
-                                            onClick={() => setEditorTab(tab)}
-                                            aria-pressed={editorTab === tab}
-                                            data-kb-editor-tab={tab}
-                                            className={`app-touch-target rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
-                                                editorTab === tab
-                                                    ? 'bg-white text-zinc-950'
-                                                    : 'text-zinc-400 hover:bg-zinc-800'
-                                            }`}
-                                        >
-                                            {tab}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <label htmlFor="kb-title" className="sr-only">Article title</label>
-                            <input
-                                autoFocus id="kb-title"
-                                value={draft.title}
-                                onChange={event => setDraft(current => ({ ...current, title: event.target.value }))}
-                                maxLength={MAX_TITLE}
-                                placeholder="Article title"
-                                data-kb-title
-                                className="app-control app-touch-target min-w-0 w-full px-3 text-base font-medium"
-                            />
-
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                    <label htmlFor="kb-category" className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Category</label>
-                                    <input
-                                        id="kb-category"
-                                        value={draft.category}
-                                        onChange={event => setDraft(current => ({ ...current, category: event.target.value }))}
-                                        maxLength={60}
-                                        list="kb-category-options"
-                                        placeholder="General"
-                                        data-kb-category-input
-                                        className="app-control app-touch-target min-w-0 w-full max-w-[14rem] px-2 text-xs"
-                                    />
-                                    <datalist id="kb-category-options">
-                                        {listCategories.map(name => <option key={name} value={name} />)}
-                                    </datalist>
-                                </div>
-                                <div className="flex items-center gap-1 rounded-lg border border-zinc-800 p-0.5" role="group" aria-label="Publication status">
-                                    {(['published', 'draft'] as const).map(status => (
-                                        <button
-                                            key={status}
-                                            type="button"
-                                            onClick={() => setDraft(current => ({ ...current, status }))}
-                                            aria-pressed={draft.status === status}
-                                            data-kb-status-toggle={status}
-                                            className={`app-touch-target rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
-                                                draft.status === status
-                                                    ? status === 'published'
-                                                        ? 'bg-emerald-600 text-white'
-                                                        : 'bg-amber-500 text-white'
-                                                    : 'text-zinc-400 hover:bg-zinc-800'
-                                            }`}
-                                        >
-                                            {status}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="flex flex-col gap-1.5">
-                                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Tags</span>
-                                <div className="flex flex-wrap items-center gap-1">
-                                    {draft.tags.map(tag => (
-                                        <span key={tag} className="inline-flex min-w-0 items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-300">
-                                            {tag}
-                                            <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove tag ${tag}`} className="app-touch-target flex w-8 items-center justify-center text-zinc-400 hover:text-red-400">
-                                                <CloseIcon width={10} height={10} />
-                                            </button>
-                                        </span>
-                                    ))}
-                                    <label htmlFor="kb-tag" className="sr-only">Add a tag</label>
-                                    <input
-                                        id="kb-tag"
-                                        value={tagInput}
-                                        onChange={event => setTagInput(event.target.value)}
-                                        onKeyDown={event => {
-                                            if (event.nativeEvent.isComposing) return;
-                                            if (event.key === 'Enter' || event.key === ',') {
-                                                event.preventDefault();
-                                                addTag();
-                                            }
-                                        }}
-                                        onBlur={addTag}
-                                        maxLength={MAX_TAG}
-                                        placeholder={draft.tags.length === 0 ? 'Add a tag' : 'Add another'}
-                                        data-kb-tag-input
-                                        className="app-control app-touch-target min-w-0 w-32 px-2 text-xs"
-                                    />
-                                </div>
-                            </div>
-
-                            {editorTab === 'write' ? (
-                                <label className="flex flex-col gap-1.5">
-                                    <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Content (Markdown)</span>
-                                    <textarea
-                                        value={draft.content}
-                                        onChange={event => setDraft(current => ({ ...current, content: event.target.value }))}
-                                        rows={16}
-                                        placeholder={'# Overview\n\nDescribe the problem and the fix.\n\n- Step one\n- Step two\n\n```\ncommand --flag\n```'}
-                                        data-kb-content
-                                        className="app-control min-h-[18rem] w-full resize-y px-3 py-2 font-mono text-sm leading-6"
-                                    />
-                                    <span className="text-xs text-zinc-400">{wordCount(draft.content)} words · Markdown: headings, lists, code blocks, links, bold and italic.</span>
-                                </label>
-                            ) : (
-                                <div className="app-panel-muted min-h-[18rem] p-3">
-                                    <Markdown source={draft.content} />
-                                </div>
-                            )}
-
-                            <div className="flex flex-wrap items-center justify-end gap-2">
-                                <button type="button" onClick={cancelEdit} disabled={pending === 'save'} className="app-secondary-button app-touch-target">
-                                    Cancel
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { void save(); }}
-                                    disabled={pending === 'save' || draft.title.trim().length === 0}
-                                    data-requires-write
-                                    data-kb-save
-                                    className="app-primary-button app-touch-target"
-                                >
-                                    {pending === 'save' ? 'Saving…' : openId ? 'Save changes' : 'Create article'}
-                                </button>
-                            </div>
-                        </fieldset>
-                    ) : article ? (
-                        <article className="flex flex-col gap-4" data-kb-reader={article.id}>
-                            <button
-                                type="button"
-                                disabled={pending !== null}
-                                onClick={() => { ++detailRequest.current; setDetailLoading(false); setOpenId(null); setArticle(null); setConfirmDelete(false); }}
-                                className="app-touch-target inline-flex items-center gap-1 self-start text-xs font-medium text-zinc-400 hover:underline lg:hidden"
-                            >
-                                <BackIcon width={14} height={14} />
-                                All articles
-                            </button>
-
-                            <header className="flex flex-col gap-3">
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="flex min-w-0 flex-col gap-2">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="rounded bg-zinc-800 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-300">
-                                                {article.category}
-                                            </span>
-                                            <StatusBadge status={article.status} />
-                                        </div>
-                                        <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100" data-kb-reader-title>
-                                            {article.title}
-                                        </h3>
-                                    </div>
-                                    <div data-requires-write hidden={viewerScoped} className="flex min-w-0 flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => { void toggleStatus(article); }}
-                                            disabled={pending !== null || detailLoading || detailFailed}
-                                            data-requires-write
-                                            data-kb-toggle-status={article.id}
-                                            className="app-secondary-button app-touch-target"
-                                        >
-                                            {article.status === 'published' ? 'Unpublish' : 'Publish'}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={startEdit}
-                                            disabled={pending !== null || detailLoading || detailFailed}
-                                            data-requires-write
-                                            data-kb-edit={article.id}
-                                            className="app-secondary-button app-touch-target"
-                                        >
-                                            <PencilIcon width={14} height={14} />
-                                            Edit
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setConfirmDelete(true)}
-                                            disabled={pending !== null || detailLoading || detailFailed}
-                                            data-requires-write
-                                            data-kb-delete={article.id}
-                                            aria-label={`Delete ${article.title}`}
-                                            className="app-danger-button app-touch-target"
-                                        >
-                                            <TrashIcon width={14} height={14} />
-                                            Delete
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <p className="border-b border-zinc-800 pb-4 text-sm text-zinc-400">
-                                    {article.author || 'System'}
-                                    {article.updated_at ? ` · updated ${formatDate(article.updated_at)}` : ''}
-                                    {article.created_at ? ` · created ${formatDate(article.created_at)}` : ''}
-                                </p>
-
-                                {confirmDelete && (
-                                    <div data-requires-write role="alertdialog" aria-label="Confirm deletion" data-kb-delete-confirm className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/5 p-2.5 sm:flex-row sm:items-center sm:justify-between">
-                                        <p className="text-xs leading-5 text-red-300">
-                                            Delete “{article.title}”? This permanently removes the article and cannot be undone.
-                                        </p>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <button type="button" autoFocus disabled={pending !== null} onClick={() => setConfirmDelete(false)} className="app-secondary-button app-touch-target">
-                                                Cancel
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => { void remove(); }}
-                                                disabled={pending === 'delete'}
-                                                data-requires-write
-                                                data-kb-delete-confirm-button
-                                                className="app-danger-button app-touch-target"
-                                            >
-                                                {pending === 'delete' ? 'Deleting…' : 'Delete article'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-
-                                <TagChips tags={article.tags} />
-                            </header>
-
-                            <div>
-                                {detailLoading ? (
-                                    <p role="status" className="text-xs text-zinc-400">Loading article…</p>
-                                ) : detailFailed ? (
-                                    <button type="button" className="app-secondary-button app-touch-target" onClick={() => void openArticle(article.id)}>Retry loading article</button>
-                                ) : <Markdown source={article.content} />}
-                            </div>
-                        </article>
-                    ) : (
-                        <div className="flex min-h-[18rem] flex-col items-center justify-center gap-2 text-center" data-kb-placeholder>
-                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-800 text-zinc-400">
-                                <BookIcon width={18} height={18} />
-                            </span>
-                            <p className="text-sm font-medium text-zinc-300">No article selected</p>
-                            <p className="max-w-xs text-xs leading-5 text-zinc-400">
-                                Pick an article from the list to read it.
-                            </p>
-                        </div>
-                    )}
-                </div>
-            </div>
+                </fieldset>
+            )}
         </div>
     );
 };
@@ -1222,7 +1259,7 @@ export const KnowledgeBaseSummaryWidget = ({ accountDisplayName }: WidgetProps) 
                             {articles.map(article => (
                                 <li key={article.id} className="flex items-center justify-between gap-2">
                                     <a
-                                        href="/p/plugin.kb"
+                                        href={articlePath(article.id)}
                                         title={article.title} className="min-w-0 flex-1 truncate text-xs text-zinc-700 hover:text-blue-600 hover:underline dark:text-zinc-300 dark:hover:text-blue-400"
                                     >
                                         • {article.title}
