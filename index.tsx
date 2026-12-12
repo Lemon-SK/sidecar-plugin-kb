@@ -161,10 +161,12 @@ const wordCount = (content: string): number => {
 /* Icons (inline SVG: the bundle cannot import an icon package)               */
 /* -------------------------------------------------------------------------- */
 
-type IconProps = { className?: string };
+type IconProps = { className?: string; width?: number; height?: number };
 
-const svg = (className: string | undefined, path: ReactNode) => (
+/** Every inline `<svg>` carries explicit `width`/`height`: the bundle may not import an icon package (SDK v1.1). */
+const svg = ({ className, width = 16, height = 16 }: IconProps, path: ReactNode) => (
     <svg
+        width={width} height={height}
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -173,29 +175,29 @@ const svg = (className: string | undefined, path: ReactNode) => (
         strokeLinejoin="round"
         aria-hidden="true"
         focusable="false"
-        className={className ?? 'h-4 w-4'}
+        className={className}
     >
         {path}
     </svg>
 );
 
-const BookIcon = ({ className }: IconProps) => svg(className, (
+const BookIcon = (props: IconProps) => svg(props, (
     <>
         <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
         <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5z" />
     </>
 ));
 
-const SearchIcon = ({ className }: IconProps) => svg(className, (
+const SearchIcon = (props: IconProps) => svg(props, (
     <>
         <circle cx="11" cy="11" r="6.5" />
         <path d="m16 16 4.5 4.5" />
     </>
 ));
 
-const PlusIcon = ({ className }: IconProps) => svg(className, <path d="M12 5v14M5 12h14" />);
+const PlusIcon = (props: IconProps) => svg(props, <path d="M12 5v14M5 12h14" />);
 
-const ImportIcon = ({ className }: IconProps) => svg(className, (
+const ImportIcon = (props: IconProps) => svg(props, (
     <>
         <path d="M12 4v10" />
         <path d="m8 10 4 4 4-4" />
@@ -203,14 +205,14 @@ const ImportIcon = ({ className }: IconProps) => svg(className, (
     </>
 ));
 
-const PencilIcon = ({ className }: IconProps) => svg(className, (
+const PencilIcon = (props: IconProps) => svg(props, (
     <>
         <path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z" />
         <path d="m13.5 6.5 4 4" />
     </>
 ));
 
-const TrashIcon = ({ className }: IconProps) => svg(className, (
+const TrashIcon = (props: IconProps) => svg(props, (
     <>
         <path d="M4 7h16" />
         <path d="M9 7V4.5h6V7" />
@@ -219,15 +221,11 @@ const TrashIcon = ({ className }: IconProps) => svg(className, (
     </>
 ));
 
-const CloseIcon = ({ className }: IconProps) => svg(className, <path d="m6 6 12 12M18 6 6 18" />);
+const CloseIcon = (props: IconProps) => svg(props, <path d="m6 6 12 12M18 6 6 18" />);
 
-const BackIcon = ({ className }: IconProps) => svg(className, (
-    <>
-        <path d="M15 5l-7 7 7 7" />
-    </>
-));
+const BackIcon = (props: IconProps) => svg(props, <path d="M15 5l-7 7 7 7" />);
 
-const TagIcon = ({ className }: IconProps) => svg(className, (
+const TagIcon = (props: IconProps) => svg(props, (
     <>
         <path d="M4 4h6.5L20 13.5 13.5 20 4 10.5z" />
         <circle cx="8" cy="8" r="1.4" />
@@ -309,7 +307,7 @@ const Markdown = ({ source }: { source: string }) => {
             const key = `l-${output.length}`;
             const Tag = listOrdered ? 'ol' : 'ul';
             output.push(
-                <Tag key={key} className={`flex flex-col gap-1 pl-4 text-sm leading-6 text-zinc-700 dark:text-zinc-300 ${listOrdered ? 'list-decimal' : 'list-disc'}`}>
+                <Tag key={key} className={`pl-5 text-sm leading-6 text-zinc-700 dark:text-zinc-300 ${listOrdered ? 'list-decimal' : 'list-disc'}`}>
                     {listItems.map((item, index) => (
                         <li key={`${key}-${index}`} className="pl-0.5">{renderInline(item, `${key}-${index}`)}</li>
                     ))}
@@ -419,10 +417,10 @@ const Markdown = ({ source }: { source: string }) => {
 const StatusBadge = ({ status }: { status: ArticleStatus }) => (
     <span
         data-kb-status={status}
-        className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+        className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
             status === 'published'
-                ? 'border-emerald-300/70 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                : 'border-amber-300/70 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-amber-500/50 bg-amber-500/10 text-amber-300'
         }`}
     >
         {status === 'published' ? 'Published' : 'Draft'}
@@ -436,9 +434,9 @@ const TagChips = ({ tags }: { tags: string[] }) => {
             {tags.map(tag => (
                 <li
                     key={tag}
-                    className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400"
                 >
-                    <TagIcon className="h-3 w-3 opacity-70" />
+                    <TagIcon width={11} height={11} className="opacity-70" />
                     {tag}
                 </li>
             ))}
@@ -476,6 +474,16 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
     const [tagInput, setTagInput] = useState('');
     const [editorTab, setEditorTab] = useState<'write' | 'preview'>('write');
     const [confirmDelete, setConfirmDelete] = useState(false);
+    /**
+     * The host stamps the signed-in actor's security level on `<html data-security-level>`; only administrators may run the
+     * one-time legacy import. The server enforces the same rule, so this only hides an action that would fail.
+     */
+    const [isAdmin, setIsAdmin] = useState(false);
+
+    useEffect(() => {
+        if (typeof document === 'undefined') return;
+        setIsAdmin(document.documentElement.getAttribute('data-security-level') === 'administrator');
+    }, []);
 
     const listCategories = useMemo(() => {
         const seen = new Set<string>(categories);
@@ -706,39 +714,48 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
     const showDetail = mode === 'edit' || openId !== null;
 
     return (
-        <section className="app-panel flex flex-col gap-4 p-4 sm:p-5" data-plugin-extension="kb-home" data-kb-subpath={typeof subpath === 'string' ? subpath : ''}>
-            <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex flex-col gap-1">
-                    <p className="app-eyebrow">Knowledge Base</p>
-                    <h2 className="app-title">Shared IT documentation</h2>
-                    <p className="app-subtitle">
-                        {counts.published === 1 ? '1 published article' : `${counts.published} published articles`}
-                        {viewerScoped ? '' : ` · ${counts.draft === 1 ? '1 draft' : `${counts.draft} drafts`}`}
-                        {' '}stored in this plugin’s own schema.
-                    </p>
+        <div className="space-y-6" data-plugin-extension="kb-home" data-kb-subpath={typeof subpath === 'string' ? subpath : ''}>
+            {/* Top bar: search and actions. The host already renders the page header. */}
+            <div className="app-panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full">
+                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500">
+                        <SearchIcon />
+                    </span>
+                    <label htmlFor="kb-search" className="sr-only">Search articles</label>
+                    <input
+                        id="kb-search"
+                        type="search"
+                        value={search}
+                        onChange={event => setSearch(event.target.value)}
+                        placeholder="Search titles, content and categories"
+                        maxLength={80}
+                        data-kb-search
+                        className="app-control h-10 w-full pl-9 pr-4 text-sm"
+                    />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {isAdmin && (
+                        <button
+                            type="button"
+                            onClick={() => { void importLegacy(); }}
+                            disabled={importing}
+                            data-kb-import
+                            className="app-secondary-button text-xs"
+                        >
+                            <ImportIcon width={14} height={14} />
+                            {importing ? 'Importing…' : 'Import legacy'}
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={startCreate}
                         data-kb-new
-                        className="app-primary-button inline-flex items-center gap-1.5 text-xs"
+                        className="app-primary-button app-touch-target text-xs"
                     >
-                        <PlusIcon className="h-3.5 w-3.5" />
-                        New article
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => { void importLegacy(); }}
-                        disabled={importing}
-                        data-kb-import
-                        className="app-secondary-button inline-flex items-center gap-1.5 text-xs"
-                    >
-                        <ImportIcon className="h-3.5 w-3.5" />
-                        {importing ? 'Importing…' : 'Import legacy articles'}
+                        + New article
                     </button>
                 </div>
-            </header>
+            </div>
 
             {error && (
                 <p role="alert" data-kb-error className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-xs leading-5 text-red-700 dark:text-red-300">
@@ -751,26 +768,9 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                 </p>
             )}
 
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-                {/* Search, filters and the article list. */}
-                <div className={`flex-col gap-2 ${showDetail ? 'hidden lg:flex' : 'flex'}`} data-kb-list-panel>
-                    <div className="relative">
-                        <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-zinc-400">
-                            <SearchIcon className="h-4 w-4" />
-                        </span>
-                        <label htmlFor="kb-search" className="sr-only">Search articles</label>
-                        <input
-                            id="kb-search"
-                            type="search"
-                            value={search}
-                            onChange={event => setSearch(event.target.value)}
-                            placeholder="Search titles, content and categories"
-                            maxLength={80}
-                            data-kb-search
-                            className="app-control h-9 w-full pl-8 pr-3 text-sm"
-                        />
-                    </div>
-
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+                {/* Filters and the article list. */}
+                <div className={`app-panel flex-col gap-3 p-3 ${showDetail ? 'hidden lg:flex' : 'flex'}`} data-kb-list-panel>
                     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Article status">
                         {STATUS_FILTERS.map(entry => (
                             <button
@@ -779,10 +779,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                 onClick={() => setStatusFilter(entry.id)}
                                 aria-pressed={statusFilter === entry.id}
                                 data-kb-status-filter={entry.id}
-                                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                                     statusFilter === entry.id
-                                        ? 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300'
-                                        : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
+                                        : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
                                 }`}
                             >
                                 {entry.label}
@@ -796,10 +796,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                             onClick={() => setCategory('all')}
                             aria-pressed={category === 'all'}
                             data-kb-category="all"
-                            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                                 category === 'all'
-                                    ? 'border-zinc-900/20 bg-zinc-900 text-white dark:border-zinc-100/20 dark:bg-zinc-100 dark:text-zinc-900'
-                                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
+                                    : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
                             }`}
                         >
                             All categories
@@ -811,10 +811,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                 onClick={() => setCategory(name)}
                                 aria-pressed={category === name}
                                 data-kb-category={name}
-                                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                                     category === name
-                                        ? 'border-zinc-900/20 bg-zinc-900 text-white dark:border-zinc-100/20 dark:bg-zinc-100 dark:text-zinc-900'
-                                        : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-950'
+                                        : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
                                 }`}
                             >
                                 {name}
@@ -822,10 +822,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                         ))}
                     </div>
 
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500" data-kb-result-count={items.length}>
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500" data-kb-result-count={items.length}>
                         <span>{loading ? 'Loading…' : `${items.length} ${items.length === 1 ? 'article' : 'articles'}`}</span>
                         {category !== 'all' && (
-                            <button type="button" onClick={() => setCategory('all')} className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                            <button type="button" onClick={() => setCategory('all')} className="font-medium text-blue-400 hover:underline">
                                 Clear category
                             </button>
                         )}
@@ -834,11 +834,11 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                     {loading ? (
                         <p className="text-xs leading-5 text-zinc-500" data-kb-loading>Loading articles…</p>
                     ) : items.length === 0 ? (
-                        <p className="rounded-lg border border-dashed border-zinc-300 p-3 text-xs leading-5 text-zinc-500 dark:border-zinc-700" data-kb-empty>
+                        <div className="app-empty-state px-4 text-xs" data-kb-empty>
                             {term.length > 0 || category !== 'all' || statusFilter !== 'all'
                                 ? 'No articles match these filters.'
                                 : 'No articles yet. Create the first one, or import the legacy knowledge base.'}
-                        </p>
+                        </div>
                     ) : (
                         <ul className="flex max-h-[32rem] flex-col gap-1.5 overflow-y-auto pr-1" data-kb-list>
                             {items.map(item => (
@@ -850,8 +850,8 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                         aria-current={openId === item.id ? 'true' : undefined}
                                         className={`flex w-full flex-col gap-1 rounded-lg border p-2.5 text-left transition ${
                                             openId === item.id
-                                                ? 'border-blue-500/40 bg-blue-500/5'
-                                                : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900'
+                                                ? 'border-blue-500/40 bg-blue-500/10'
+                                                : 'border-zinc-800 hover:bg-zinc-900/60'
                                         }`}
                                     >
                                         <span className="flex items-start justify-between gap-2">
@@ -859,12 +859,12 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             <StatusBadge status={item.status} />
                                         </span>
                                         <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{item.category}</span>
+                                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-medium text-zinc-300">{item.category}</span>
                                             {item.updated_at && <span>updated {formatDate(item.updated_at)}</span>}
                                             {item.tags.length > 0 && <span>· {item.tags.length === 1 ? '1 tag' : `${item.tags.length} tags`}</span>}
                                         </span>
                                         {item.content.trim().length > 0 && (
-                                            <span className="line-clamp-2 text-[11px] leading-4 text-zinc-500 dark:text-zinc-400">
+                                            <span className="line-clamp-2 text-[11px] leading-4 text-zinc-500">
                                                 {item.content.replace(/[#>*`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}
                                             </span>
                                         )}
@@ -876,19 +876,19 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                 </div>
 
                 {/* Reader or editor. */}
-                <div className={`app-panel-muted flex-col gap-3 p-3 sm:p-4 ${showDetail ? 'flex' : 'hidden lg:flex'}`} data-kb-detail-panel>
+                <div className={`app-panel flex-col gap-4 p-5 sm:p-8 ${showDetail ? 'flex' : 'hidden lg:flex'}`} data-kb-detail-panel>
                     {mode === 'edit' ? (
                         <div className="flex flex-col gap-3" data-kb-editor>
                             <div className="flex items-center justify-between gap-2">
                                 <button
                                     type="button"
                                     onClick={cancelEdit}
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-200"
                                 >
-                                    <BackIcon className="h-3.5 w-3.5" />
+                                    <BackIcon width={14} height={14} />
                                     {openId ? 'Back to article' : 'Back to list'}
                                 </button>
-                                <div className="flex items-center gap-1 rounded-full border border-zinc-200 p-0.5 dark:border-zinc-700" role="group" aria-label="Editor view">
+                                <div className="flex items-center gap-1 rounded-lg border border-zinc-800 p-0.5" role="group" aria-label="Editor view">
                                     {(['write', 'preview'] as const).map(tab => (
                                         <button
                                             key={tab}
@@ -896,10 +896,10 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             onClick={() => setEditorTab(tab)}
                                             aria-pressed={editorTab === tab}
                                             data-kb-editor-tab={tab}
-                                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition ${
+                                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
                                                 editorTab === tab
-                                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                                                    : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                                    ? 'bg-white text-zinc-950'
+                                                    : 'text-zinc-400 hover:bg-zinc-800'
                                             }`}
                                         >
                                             {tab}
@@ -921,7 +921,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
 
                             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                                 <div className="flex flex-1 items-center gap-2">
-                                    <label htmlFor="kb-category" className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Category</label>
+                                    <label htmlFor="kb-category" className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Category</label>
                                     <input
                                         id="kb-category"
                                         value={draft.category}
@@ -936,7 +936,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                         {listCategories.map(name => <option key={name} value={name} />)}
                                     </datalist>
                                 </div>
-                                <div className="flex items-center gap-1 rounded-full border border-zinc-200 p-0.5 dark:border-zinc-700" role="group" aria-label="Publication status">
+                                <div className="flex items-center gap-1 rounded-lg border border-zinc-800 p-0.5" role="group" aria-label="Publication status">
                                     {(['published', 'draft'] as const).map(status => (
                                         <button
                                             key={status}
@@ -944,12 +944,12 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             onClick={() => setDraft(current => ({ ...current, status }))}
                                             aria-pressed={draft.status === status}
                                             data-kb-status-toggle={status}
-                                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition ${
+                                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
                                                 draft.status === status
                                                     ? status === 'published'
                                                         ? 'bg-emerald-600 text-white'
                                                         : 'bg-amber-500 text-white'
-                                                    : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                                    : 'text-zinc-400 hover:bg-zinc-800'
                                             }`}
                                         >
                                             {status}
@@ -959,13 +959,13 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                             </div>
 
                             <div className="flex flex-col gap-1.5">
-                                <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Tags</span>
+                                <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Tags</span>
                                 <div className="flex flex-wrap items-center gap-1">
                                     {draft.tags.map(tag => (
-                                        <span key={tag} className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[11px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                                        <span key={tag} className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
                                             {tag}
-                                            <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove tag ${tag}`} className="text-zinc-400 hover:text-red-600">
-                                                <CloseIcon className="h-3 w-3" />
+                                            <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove tag ${tag}`} className="text-zinc-500 hover:text-red-400">
+                                                <CloseIcon width={10} height={10} />
                                             </button>
                                         </span>
                                     ))}
@@ -991,7 +991,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
 
                             {editorTab === 'write' ? (
                                 <label className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Content (Markdown)</span>
+                                    <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Content (Markdown)</span>
                                     <textarea
                                         value={draft.content}
                                         onChange={event => setDraft(current => ({ ...current, content: event.target.value }))}
@@ -1003,7 +1003,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                     <span className="text-[11px] text-zinc-500">{wordCount(draft.content)} words · Markdown: headings, lists, code blocks, links, bold and italic.</span>
                                 </label>
                             ) : (
-                                <div className="min-h-[18rem] rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-950">
+                                <div className="min-h-[18rem] rounded-lg border border-zinc-800 bg-zinc-950 p-3">
                                     <Markdown source={draft.content} />
                                 </div>
                             )}
@@ -1024,31 +1024,30 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                             </div>
                         </div>
                     ) : article ? (
-                        <article className="flex flex-col gap-3" data-kb-reader={article.id}>
+                        <article className="flex flex-col gap-4" data-kb-reader={article.id}>
                             <button
                                 type="button"
                                 onClick={() => { setOpenId(null); setArticle(null); setConfirmDelete(false); }}
-                                className="inline-flex items-center gap-1 self-start text-xs font-medium text-zinc-500 hover:text-zinc-800 lg:hidden dark:text-zinc-400 dark:hover:text-zinc-200"
+                                className="inline-flex items-center gap-1 self-start text-xs font-medium text-zinc-500 hover:text-zinc-200 lg:hidden"
                             >
-                                <BackIcon className="h-3.5 w-3.5" />
+                                <BackIcon width={14} height={14} />
                                 All articles
                             </button>
 
-                            <header className="flex flex-col gap-2">
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <div className="flex min-w-0 flex-col gap-1">
+                            <header className="flex flex-col gap-3">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="flex min-w-0 flex-col gap-2">
                                         <div className="flex flex-wrap items-center gap-2">
+                                            <span className="rounded bg-zinc-700 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-300">
+                                                {article.category}
+                                            </span>
                                             <StatusBadge status={article.status} />
-                                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{article.category}</span>
                                         </div>
-                                        <h3 className="text-lg font-semibold leading-6 text-zinc-900 dark:text-zinc-100" data-kb-reader-title>{article.title}</h3>
-                                        <p className="text-[11px] text-zinc-500">
-                                            {article.author || 'System'}
-                                            {article.updated_at ? ` · updated ${formatDate(article.updated_at)}` : ''}
-                                            {article.created_at ? ` · created ${formatDate(article.created_at)}` : ''}
-                                        </p>
+                                        <h3 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100" data-kb-reader-title>
+                                            {article.title}
+                                        </h3>
                                     </div>
-                                    <div className="flex shrink-0 items-center gap-1.5">
+                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                                         <button
                                             type="button"
                                             onClick={() => { void toggleStatus(article); }}
@@ -1063,9 +1062,9 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             onClick={startEdit}
                                             disabled={pending === 'status'}
                                             data-kb-edit={article.id}
-                                            className="app-secondary-button inline-flex items-center gap-1 text-xs"
+                                            className="app-secondary-button text-xs"
                                         >
-                                            <PencilIcon className="h-3.5 w-3.5" />
+                                            <PencilIcon width={14} height={14} />
                                             Edit
                                         </button>
                                         <button
@@ -1073,17 +1072,23 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                             onClick={() => setConfirmDelete(true)}
                                             data-kb-delete={article.id}
                                             aria-label={`Delete ${article.title}`}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-500/10 dark:text-red-300"
+                                            className="app-danger-button text-xs"
                                         >
-                                            <TrashIcon className="h-3.5 w-3.5" />
+                                            <TrashIcon width={14} height={14} />
                                             Delete
                                         </button>
                                     </div>
                                 </div>
 
+                                <p className="border-b border-zinc-800 pb-4 text-sm text-zinc-500">
+                                    {article.author || 'System'}
+                                    {article.updated_at ? ` · updated ${formatDate(article.updated_at)}` : ''}
+                                    {article.created_at ? ` · created ${formatDate(article.created_at)}` : ''}
+                                </p>
+
                                 {confirmDelete && (
                                     <div role="alertdialog" aria-label="Confirm deletion" data-kb-delete-confirm className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/5 p-2.5 sm:flex-row sm:items-center sm:justify-between">
-                                        <p className="text-xs leading-5 text-red-800 dark:text-red-300">
+                                        <p className="text-xs leading-5 text-red-300">
                                             Delete “{article.title}”? This permanently removes the article and cannot be undone.
                                         </p>
                                         <div className="flex shrink-0 items-center gap-2">
@@ -1095,7 +1100,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                                 onClick={() => { void remove(); }}
                                                 disabled={pending === 'delete'}
                                                 data-kb-delete-confirm-button
-                                                className="inline-flex items-center rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-red-700 disabled:opacity-60"
+                                                className="app-danger-button text-xs"
                                             >
                                                 {pending === 'delete' ? 'Deleting…' : 'Delete article'}
                                             </button>
@@ -1106,16 +1111,16 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                                 <TagChips tags={article.tags} />
                             </header>
 
-                            <div className="border-t border-zinc-200 pt-3 dark:border-zinc-700">
+                            <div>
                                 {detailLoading ? <p className="text-xs text-zinc-500">Loading article…</p> : <Markdown source={article.content} />}
                             </div>
                         </article>
                     ) : (
-                        <div className="flex h-full min-h-[18rem] flex-col items-center justify-center gap-2 text-center" data-kb-placeholder>
-                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 text-zinc-400 dark:border-zinc-700">
-                                <BookIcon className="h-5 w-5" />
+                        <div className="flex min-h-[18rem] flex-col items-center justify-center gap-2 text-center" data-kb-placeholder>
+                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-800 text-zinc-500">
+                                <BookIcon width={18} height={18} />
                             </span>
-                            <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">No article selected</p>
+                            <p className="text-sm font-medium text-zinc-300">No article selected</p>
                             <p className="max-w-xs text-xs leading-5 text-zinc-500">
                                 Pick an article from the list to read it, or create a new one with <span className="font-medium">New article</span>.
                             </p>
@@ -1123,7 +1128,7 @@ export const KnowledgeBasePage = ({ subpath = '', apiBase = DEFAULT_API_BASE }: 
                     )}
                 </div>
             </div>
-        </section>
+        </div>
     );
 };
 
@@ -1161,7 +1166,7 @@ export const KnowledgeBaseSummaryWidget = ({ accountDisplayName }: WidgetProps) 
         <section className="app-panel flex h-full flex-col gap-2 p-4" data-plugin-extension="kb-summary">
             <header className="flex flex-col gap-0.5">
                 <p className="app-eyebrow">Knowledge Base</p>
-                <h3 className="app-title">Published articles</h3>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Published articles</h3>
             </header>
             {failed ? (
                 <p className="app-subtitle">The knowledge base is unavailable right now.</p>
