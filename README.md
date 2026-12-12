@@ -7,7 +7,7 @@ host, and uninstalled the same way — no rebuild, no restart, no registry entry
 
 | File | Purpose |
 | --- | --- |
-| `sidecar.plugin.json` | Manifest: id `plugin.kb`, version `1.0.0`, `sidecarCompat: ^1.1.0`, permissions (`read`, `write`, `manage_settings`), storage (`schema`, `kv`), the `kb-home` page, six `apiRoutes`, and the declarative `nav` + `dashboardWidgets` extensions. |
+| `sidecar.plugin.json` | Manifest: id `plugin.kb`, version `1.0.1`, `sidecarCompat: ^1.1.0`, permissions (`read`, `write`, `manage_settings`), storage (`schema`, `kv`), the `kb-home` page, six `apiRoutes`, and the declarative `nav` + `dashboardWidgets` extensions. |
 | `migrations/0001_init.sql` | The plugin's schema: `kb_articles` plus a `(status, updated_at)` index. Unqualified SQL only — the host applies it inside `plg_kb_<hash>`. |
 | `server.ts` | The SERVER half, bundled to `dist/server.mjs`: the six route handlers (`ctx.db`, `ctx.actor`, `ctx.host.legacy.readKb`) and the `kb-context` AI context provider. Imports only `zod`. |
 | `index.tsx` | The CLIENT half, bundled to `dist/client.mjs`: `KnowledgeBasePage` (search, category pills, reader, markdown editor, tag chips, publish/unpublish, delete confirmation, legacy import) and `KnowledgeBaseSummaryWidget`. Imports only `react`; icons are inline SVG and the markdown renderer is local. |
@@ -38,10 +38,10 @@ Errors are fixed codes (`invalid_request`, `not_found`, `forbidden`, `unavailabl
 
 ## Import legacy articles
 
-`POST /api/p/plugin.kb/import-legacy` calls the host's read-only export `ctx.host.legacy.readKb()` (which itself requires
-an administrator and an enabled platform `kb` module), maps up to 2 000 legacy rows onto `kb_articles`, and inserts them
-with `ON CONFLICT (id) DO NOTHING`. The response is `{ imported }` — the number of newly inserted rows — so running the
-import twice is safe. Legacy ids are kept, as are their `createdAt` / `updatedAt` timestamps when present.
+`POST /api/p/plugin.kb/import-legacy` calls the host's read-only export `ctx.host.legacy.readKb()` (administrators only),
+maps up to 2 000 legacy rows onto `kb_articles`, and inserts them with `ON CONFLICT (id) DO NOTHING`. The response is
+`{ imported }` — the number of newly inserted rows — so running the import twice is safe. Legacy ids are kept, as are
+their `createdAt` / `updatedAt` timestamps when present.
 
 The page exposes the same operation as **Import legacy articles**.
 

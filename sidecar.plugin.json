@@ -2,7 +2,7 @@
   "id": "plugin.kb",
   "name": "Knowledge Base",
   "description": "Shared IT knowledge base articles with categories, tags, search, and AI context.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sidecarCompat": "^1.1.0",
   "defaultState": "disabled",
   "permissions": ["read", "write", "manage_settings"],
@@ -30,7 +30,13 @@
   ],
   "extensions": {
     "nav": [
-      { "id": "kb-nav", "label": "Knowledge Base", "href": "/p/plugin.kb", "requiresPermission": "read" }
+      {
+        "id": "kb-nav",
+        "label": "Knowledge Base",
+        "href": "/p/plugin.kb",
+        "icon": "assets/nav-icon.svg",
+        "requiresPermission": "read"
+      }
     ],
     "dashboardWidgets": [
       {
