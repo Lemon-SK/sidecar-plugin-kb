@@ -229,6 +229,15 @@ const CloseIcon = (props: IconProps) => svg(props, <path d="m6 6 12 12M18 6 6 18
 
 const BackIcon = (props: IconProps) => svg(props, <path d="M15 5l-7 7 7 7" />);
 
+const CopyIcon = (props: IconProps) => svg(props, (
+    <>
+        <rect x="9" y="9" width="11" height="11" rx="2" />
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </>
+));
+
+const CheckIcon = (props: IconProps) => svg(props, <path d="M5 13l4 4L19 7" />);
+
 const TagIcon = (props: IconProps) => svg(props, (
     <>
         <path d="M4 4h6.5L20 13.5 13.5 20 4 10.5z" />
@@ -276,6 +285,77 @@ const renderInline = (text: string, keyPrefix: string): ReactNode[] => {
     return nodes;
 };
 
+const copyText = async (text: string): Promise<boolean> => {
+    try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch {
+        // Fall through to execCommand fallback (e.g. plain HTTP / Tailscale origins).
+    }
+    try {
+        const el = document.createElement('textarea');
+        el.value = text;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(el);
+        return ok;
+    } catch {
+        return false;
+    }
+};
+
+const CodeBlock = ({ code, language }: { code: string; language: string }) => {
+    const [copied, setCopied] = useState(false);
+
+    useEffect(() => {
+        if (!copied) return;
+        const timer = window.setTimeout(() => setCopied(false), 1800);
+        return () => window.clearTimeout(timer);
+    }, [copied]);
+
+    const handleCopy = async () => {
+        if (await copyText(code)) setCopied(true);
+    };
+
+    return (
+        <div className="relative overflow-hidden rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
+            {language ? (
+                <div className="border-b border-zinc-200 bg-zinc-100/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-[#0d0d0f] dark:text-zinc-400">
+                    {language}
+                </div>
+            ) : null}
+            <button
+                type="button"
+                onClick={() => void handleCopy()}
+                aria-label={copied ? 'Copied code' : 'Copy code'}
+                title={copied ? 'Copied' : 'Copy code'}
+                data-kb-code-copy
+                style={{ top: language ? '0.25rem' : '0.5rem', right: '0.5rem' }}
+                className="absolute z-10 inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white/90 px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+                {copied ? <CheckIcon className="h-3.5 w-3.5 text-emerald-400" /> : <CopyIcon className="h-3.5 w-3.5" />}
+                {copied ? <span>Copied</span> : null}
+            </button>
+            <pre
+                data-kb-code={language || undefined}
+                tabIndex={0}
+                style={{ paddingRight: language ? undefined : '2.75rem' }}
+                className="overflow-x-auto p-3 text-[12px] leading-5 text-zinc-800 dark:text-zinc-200"
+            >
+                <code className="font-mono">{code}</code>
+            </pre>
+        </div>
+    );
+};
+
+const TASK_PATTERN = /^\[(\s*|[xX])\]\s+(.*)$/;
+
 /** Renders a markdown subset as React nodes: never `innerHTML`, so article text can never inject markup. */
 const Markdown = ({ source }: { source: string }) => {
     const blocks = useMemo<ReactNode[]>(() => {
@@ -310,11 +390,36 @@ const Markdown = ({ source }: { source: string }) => {
             if (listItems.length === 0) return;
             const key = `l-${output.length}`;
             const Tag = listOrdered ? 'ol' : 'ul';
+            const hasTasks = !listOrdered && listItems.some(item => TASK_PATTERN.test(item));
             output.push(
-                <Tag key={key} className={`pl-5 text-sm leading-6 text-zinc-700 dark:text-zinc-300 ${listOrdered ? 'list-decimal' : 'list-disc'}`}>
-                    {listItems.map((item, index) => (
-                        <li key={`${key}-${index}`} className="pl-0.5">{renderInline(item, `${key}-${index}`)}</li>
-                    ))}
+                <Tag
+                    key={key}
+                    style={hasTasks ? { listStyle: 'none', paddingLeft: 0 } : undefined}
+                    className={`space-y-1 text-sm leading-6 text-zinc-700 dark:text-zinc-300 ${hasTasks ? '' : `pl-5 ${listOrdered ? 'list-decimal' : 'list-disc'}`}`}
+                >
+                    {listItems.map((item, index) => {
+                        const task = !listOrdered ? TASK_PATTERN.exec(item) : null;
+                        if (task) {
+                            const checked = task[1].toLowerCase() === 'x';
+                            return (
+                                <li key={`${key}-${index}`} className="flex items-start gap-2" data-kb-task={checked ? 'checked' : 'unchecked'}>
+                                    <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled
+                                        readOnly
+                                        aria-label={checked ? 'Completed item' : 'Incomplete item'}
+                                        style={{ marginTop: '0.25rem' }}
+                                        className="h-4 w-4 shrink-0 rounded border-zinc-600"
+                                    />
+                                    <span style={checked ? { textDecoration: 'line-through', opacity: 0.65 } : undefined}>
+                                        {renderInline(task[2], `${key}-${index}`)}
+                                    </span>
+                                </li>
+                            );
+                        }
+                        return <li key={`${key}-${index}`} className="pl-0.5">{renderInline(item, `${key}-${index}`)}</li>;
+                    })}
                 </Tag>,
             );
             listItems = [];
@@ -322,11 +427,7 @@ const Markdown = ({ source }: { source: string }) => {
         const flushCode = () => {
             if (codeLines === null) return;
             const key = `c-${output.length}`;
-            output.push(
-                <pre key={key} data-kb-code={codeLanguage || undefined} tabIndex={0} className="overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[12px] leading-5 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-                    <code className="font-mono">{codeLines.join('\n')}</code>
-                </pre>,
-            );
+            output.push(<CodeBlock key={key} code={codeLines.join('\n')} language={codeLanguage} />);
             codeLines = null;
             codeLanguage = '';
         };
@@ -387,14 +488,15 @@ const Markdown = ({ source }: { source: string }) => {
                 continue;
             }
             const bullet = /^[-*+]\s+(.*)$/.exec(trimmed);
+            const standaloneTask = TASK_PATTERN.test(trimmed) ? trimmed : null;
             const ordered = /^\d+[.)]\s+(.*)$/.exec(trimmed);
-            if (bullet || ordered) {
+            if (bullet || standaloneTask || ordered) {
                 flushParagraph();
                 flushQuote();
                 const isOrdered = ordered !== null;
                 if (listItems.length > 0 && listOrdered !== isOrdered) flushList();
                 listOrdered = isOrdered;
-                listItems.push((bullet?.[1] ?? ordered?.[1] ?? '').trim());
+                listItems.push((bullet?.[1] ?? standaloneTask ?? ordered?.[1] ?? '').trim());
                 continue;
             }
             flushQuote();
